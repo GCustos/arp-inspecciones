@@ -47,6 +47,15 @@
     .btn-danger{flex:1;padding:12px;background:white;color:var(--red);border:1.5px solid var(--red);border-radius:10px;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer}
     .btn-guardar{flex:2;padding:12px;background:var(--gold);color:white;border:none;border-radius:10px;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer}
     .btn-guardar:disabled{opacity:.5;cursor:not-allowed}
+    /* Capacitación por procedimiento */
+    .cap-tbl{width:100%;border-collapse:collapse;font-size:13px}
+    .cap-tbl th{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;text-align:center;padding:4px 6px}
+    .cap-tbl th:first-child,.cap-tbl td:first-child{text-align:left}
+    .cap-tbl td{padding:6px;border-top:1px solid var(--border);text-align:center;vertical-align:middle}
+    .cap-tbl input[type=checkbox]{width:18px;height:18px;accent-color:var(--gold);cursor:pointer}
+    .cap-tbl input[type=date]{padding:6px 8px;border:1.5px solid var(--border);border-radius:8px;font-family:inherit;font-size:12px;width:100%}
+    .cap-tbl input[type=date]:disabled{background:var(--surf);color:var(--muted)}
+    .cap-hist{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5}
     .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--dark);color:white;padding:10px 20px;border-radius:10px;font-size:13px;font-weight:600;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap;z-index:999}
     .toast.show{opacity:1}
   </style>
@@ -188,7 +197,65 @@
       '</div>' +
       '<div class="toggle-row"><label>Cuenta activa</label>' +
         '<button class="toggle'+(u.activo===false?'':' on')+'" id="f_activo" onclick="this.classList.toggle(\'on\')"></button>' +
+      '</div>' +
+      capacitacionHtml(u);
+  }
+
+  // Capacitación por procedimiento (aparte del rol, que solo decide qué pantallas ve):
+  //   puedeFirmar  [alc]       — firma informes de ese procedimiento.
+  //   puedeEvaluar [alc]       — es evaluador/formador (FFO.04/05/06) de ese procedimiento.
+  //   evaluadorDesde {alc: AAAA-MM-DD} — fecha de su autorización (FFO.07). Las inspecciones
+  //     conjuntas anteriores a esa fecha no cuentan como evaluación (inspectores.html).
+  //   historialCapacitacion [] — cada cambio, con quién y cuándo (evidencia para auditoría).
+  var PROCS_CAP = [
+    { id: 'PAA', pai: 'PAI.10' }, { id: 'SAE', pai: 'PAI.11' }, { id: 'FER', pai: 'PAI.24' }
+  ];
+  function capacitacionHtml(u) {
+    var firma = u.puedeFirmar || [], evalua = u.puedeEvaluar || [], desde = u.evaluadorDesde || {};
+    var filas = PROCS_CAP.map(function(p) {
+      var ev = evalua.indexOf(p.id) >= 0;
+      return '<tr><td><b>' + p.id + '</b> <span style="font-size:10px;color:var(--muted)">' + p.pai + '</span></td>' +
+        '<td><input type="checkbox" id="cf_' + p.id + '"' + (firma.indexOf(p.id) >= 0 ? ' checked' : '') + '></td>' +
+        '<td><input type="checkbox" id="ce_' + p.id + '"' + (ev ? ' checked' : '') +
+          ' onchange="document.getElementById(\'cd_' + p.id + '\').disabled=!this.checked"></td>' +
+        '<td><input type="date" id="cd_' + p.id + '" value="' + escHtml(desde[p.id] || '') + '"' + (ev ? '' : ' disabled') + '></td></tr>';
+    }).join('');
+    var hist = (u.historialCapacitacion || []).slice(-5).reverse().map(function(h) {
+      return escHtml(fmtFecha((h.fecha || '').slice(0, 10))) + ' · ' + escHtml(h.por || '') + ': ' + escHtml(h.resumen || '');
+    }).join('<br>');
+    return '<div class="form-row" style="margin-top:14px"><label>Capacitación por procedimiento</label>' +
+      '<table class="cap-tbl"><thead><tr><th>Proc.</th><th>Firma</th><th>Evaluador / formador</th><th>Evaluador desde</th></tr></thead>' +
+      '<tbody>' + filas + '</tbody></table>' +
+      '<div class="form-hint">«Evaluador desde» = fecha de su autorización (FFO.07). Las inspecciones conjuntas anteriores no cuentan como evaluación.</div>' +
+      (hist ? '<div class="cap-hist"><b>Últimos cambios:</b><br>' + hist + '</div>' : '') +
       '</div>';
+  }
+  // Lee la tabla; devuelve {datos} o {error}
+  function leerCapacitacion() {
+    var firma = [], evalua = [], desde = {};
+    for (var i = 0; i < PROCS_CAP.length; i++) {
+      var p = PROCS_CAP[i].id;
+      if (document.getElementById('cf_' + p).checked) firma.push(p);
+      if (document.getElementById('ce_' + p).checked) {
+        var f = document.getElementById('cd_' + p).value;
+        if (!f) return { error: 'Indica la fecha «Evaluador desde» de ' + p + ' (la de su autorización FFO.07).' };
+        evalua.push(p); desde[p] = f;
+      }
+    }
+    return { datos: { puedeFirmar: firma, puedeEvaluar: evalua, evaluadorDesde: desde } };
+  }
+  function resumenCambio(antes, ahora) {
+    var t = [];
+    PROCS_CAP.forEach(function(p) {
+      var id = p.id;
+      var fA = (antes.puedeFirmar || []).indexOf(id) >= 0, fN = ahora.puedeFirmar.indexOf(id) >= 0;
+      var eA = (antes.puedeEvaluar || []).indexOf(id) >= 0, eN = ahora.puedeEvaluar.indexOf(id) >= 0;
+      var dA = (antes.evaluadorDesde || {})[id] || '', dN = ahora.evaluadorDesde[id] || '';
+      if (fA !== fN) t.push((fN ? 'firma ' : 'deja de firmar ') + id);
+      if (eA !== eN) t.push(eN ? 'evaluador ' + id + ' desde ' + fmtFecha(dN) : 'deja de ser evaluador ' + id);
+      else if (eN && dA !== dN) t.push('evaluador ' + id + ': fecha ' + (dA ? fmtFecha(dA) : '—') + ' → ' + fmtFecha(dN));
+    });
+    return t.join('; ');
   }
 
   window.abrirNuevo = function() {
@@ -225,14 +292,19 @@
     var nombreCorto = document.getElementById('f_nombreCorto').value.trim().toUpperCase() || computeIni(nombre||email);
     var rol         = document.getElementById('f_rol').value;
     var activo      = document.getElementById('f_activo').classList.contains('on');
+    var cap         = leerCapacitacion();
+    if (cap.error) { alert(cap.error); return; }
+    var antes       = usuariosData.find(function(x){ return x.email === email; }) || {};
+    var resumen     = resumenCambio(antes, cap.datos);
+    var datos       = Object.assign({ nombre: nombre, nombreCorto: nombreCorto, rol: rol, activo: activo }, cap.datos);
+    if (resumen) {
+      datos.historialCapacitacion = firebase.firestore.FieldValue.arrayUnion({
+        fecha: new Date().toISOString(), por: (auth.currentUser && auth.currentUser.email) || '', resumen: resumen
+      });
+    }
     var btn         = document.querySelector('.btn-guardar');
     btn.disabled = true; btn.textContent = 'Guardando…';
-    db.collection('usuarios').doc(email).set({
-      nombre:      nombre,
-      nombreCorto: nombreCorto,
-      rol:         rol,
-      activo:      activo
-    }, { merge: true }).then(function() {
+    db.collection('usuarios').doc(email).set(datos, { merge: true }).then(function() {
       btn.disabled = false;
       btn.textContent = editandoEmail ? 'Guardar cambios' : 'Crear usuario';
       document.getElementById('overlay').classList.remove('open');

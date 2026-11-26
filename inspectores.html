@@ -159,7 +159,14 @@
     }).sort(function(a, b) { return nombreDe(a).localeCompare(nombreDe(b)); });
   }
   function nombreDe(email) { return (usuarios[email] && usuarios[email].nombre) || email; }
-  function puedeEvaluar(email, alc) { var u = usuarios[email]; return !!(u && (u.puedeEvaluar || []).indexOf(alc) >= 0); }
+  // Evaluador de ese procedimiento; con fecha, además, autorizado ya ese día (evaluadorDesde,
+  // fecha de su FFO.07 en Usuarios): una conjunta anterior a su autorización no es evaluación.
+  function puedeEvaluar(email, alc, fecha) {
+    var u = usuarios[email];
+    if (!u || (u.puedeEvaluar || []).indexOf(alc) < 0) return false;
+    var desde = (u.evaluadorDesde || {})[alc];
+    return !(fecha && desde && fecha < desde);
+  }
   function hoyISO() { return new Date().toISOString().slice(0, 10); }
   function mesesDesde(f) {
     if (!f) return null;
@@ -232,7 +239,7 @@
         var ultEval = evals.length ? evals[evals.length - 1] : '';
         var mI = mesesDesde(ultInsp), mE = mesesDesde(ultEval);
         html += '<tr>' +
-          '<td class="grupo">' + (idx === 0 ? escHtml(nombreDe(email)) + (puedeEvaluar(email, p.id) ? ' <span class="meses">(evaluador)</span>' : '') : '') + '</td>' +
+          '<td class="grupo">' + (idx === 0 ? escHtml(nombreDe(email)) + (puedeEvaluar(email, p.id) ? ' <span class="meses">(evaluador' + ((usuarios[email].evaluadorDesde || {})[p.id] ? ' desde ' + escHtml(fmtFecha(usuarios[email].evaluadorDesde[p.id])) : '') + ')</span>' : '') : '') + '</td>' +
           '<td><span class="badge-alcance badge-' + p.id.toLowerCase() + '">' + p.id + '</span> <span class="meses">' + p.pai + '</span></td>' +
           '<td>' + en24 + '</td>' +
           '<td>' + (ultInsp ? escHtml(fmtFecha(ultInsp)) + fmtMeses(mI) : '<span class="vacio">&#8212;</span>') + '</td>' +
@@ -309,7 +316,7 @@
       revisionesInspeccion(i).forEach(function(r) {
         if (!r.cerrada || r.sinDato || !r.inspector2Email) return;
         var a = r.inspectorEmail, b = r.inspector2Email, alc = i.tipoAlcance;
-        var evA = puedeEvaluar(a, alc), evB = puedeEvaluar(b, alc);
+        var evA = puedeEvaluar(a, alc, r.fecha), evB = puedeEvaluar(b, alc, r.fecha);
         if (evA === evB) return; // los dos evaluadores, o ninguno
         var evaluador = evA ? a : b, evaluado = evA ? b : a;
         if (marcadas[i.id + '|' + r.revision + '|' + evaluado]) return;
