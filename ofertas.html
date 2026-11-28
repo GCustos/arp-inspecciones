@@ -38,6 +38,12 @@
     .ac-nombre{display:block;font-size:13px;font-weight:600;color:var(--text)}
     .ac-lugar{display:block;font-size:11px;color:var(--muted);margin-top:1px}
     .ac-item.ac-crear .ac-nombre{color:var(--gold)}
+    .nota-campo{font-size:11px;color:var(--muted);margin-top:6px}
+    .aviso-campo{font-size:12px;color:var(--red);margin-top:6px;font-weight:600}
+    .chk-linea{display:flex !important;align-items:center;gap:8px;text-transform:none !important;font-size:13px !important;color:var(--text) !important;cursor:pointer}
+    .chk-linea input{width:auto !important}
+    .inp-concepto{width:100%;padding:5px 7px;border:1.5px solid var(--border);border-radius:6px;font-family:inherit;font-size:11px}
+    .btn-quitar{background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;padding:0 7px}
     /* normas */
     .norma-row{display:flex;align-items:flex-start;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);cursor:pointer}
     .norma-row:last-child{border-bottom:none}
@@ -96,7 +102,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
-<script src="utils.js"></script>
+<script src="utils.js?v=3"></script>
 <script src="logo.js"></script>
 <script>
 if (!firebase.apps.length) {
@@ -183,7 +189,8 @@ function cargarInstalaciones() {
   db.collection('instalaciones').get().then(function(snap) {
     instalaciones = [];
     snap.forEach(function(d) {
-      if (d.data().activo !== false) instalaciones.push(Object.assign({ id: d.id }, d.data()));
+      // También las inactivas: su código tampoco puede reutilizarse. El buscador solo enseña activas.
+      instalaciones.push(Object.assign({ id: d.id }, d.data()));
     });
   }).catch(function() {});
 }
@@ -191,7 +198,7 @@ function cargarInstalaciones() {
 function cargarClientes() {
   db.collection('clientes').orderBy('nombre').get().then(function(snap) {
     clientes = [];
-    snap.forEach(function(d) { clientes.push({ id: d.id, nombre: d.data().nombre || d.id }); });
+    snap.forEach(function(d) { var x = d.data(); clientes.push({ id: d.id, nombre: x.nombre || d.id, cif: x.cif || '', activo: x.activo }); });
   }).catch(function() {});
 }
 
@@ -245,46 +252,121 @@ function renderOfertaCard(id, o) {
 // ─── FORMULARIO ─────────────────────────────────────────────────────────────
 
 var editId = null;
+// Clientes elegidos en el formulario: pick.prop (propietario) y pick.sol (solicitante), cada
+// uno {id, nombre, cif} o {nuevo:true, nombre} (se crea al guardar). La oferta va dirigida al
+// solicitante; el propietario es el de la instalación (si la instalación ya existe y lo tiene,
+// no se elige: se muestra, para que no puedan desincronizarse).
+var pick = { prop: null, sol: null };
+
+function clientePorId(id) { return id ? (clientes.find(function(c) { return c.id === id; }) || null) : null; }
+function clientePorNombre(n) {
+  var q = normBusqueda(String(n || '').trim());
+  return q ? (clientes.find(function(c) { return normBusqueda(c.nombre) === q; }) || null) : null;
+}
+function instalacionConCodigo(cod) {
+  cod = String(cod || '').trim().toUpperCase();
+  return cod ? (instalaciones.find(function(i) { return String(i.codigo || '').toUpperCase() === cod; }) || null) : null;
+}
+
+function filaPartida(p, extra) {
+  var sub = (parseFloat(p.costeUnitario) || 0) * (parseFloat(p.unidades) || 0);
+  return '<tr class="fila-partida' + (extra ? ' extra' : '') + '">' +
+    '<td style="font-size:11px">' + (extra
+      ? '<div style="display:flex;gap:4px"><input type="text" class="inp-concepto" value="' + escHtml(p.concepto || '') + '" placeholder="Concepto">' +
+        '<button type="button" class="btn-quitar" title="Quitar" onclick="this.closest(\'tr\').remove();recalc()">&#10005;</button></div>'
+      : '<span class="concepto-fijo">' + escHtml(p.concepto) + '</span>') + '</td>' +
+    '<td class="td-r"><input class="inp-num inp-cu" type="number" min="0" step="0.01" value="' + (p.costeUnitario || 0) + '" oninput="recalc()"></td>' +
+    '<td class="td-r"><input class="inp-num inp-ud" type="number" min="0" step="1" value="' + (p.unidades || 0) + '" oninput="recalc()"></td>' +
+    '<td class="td-r td-sub">' + fmtEur(sub) + '</td></tr>';
+}
+window.anadirConcepto = function() {
+  document.getElementById('tbPartidas').insertAdjacentHTML('beforeend', filaPartida({ concepto: '', costeUnitario: 0, unidades: 0 }, true));
+  var ins = document.querySelectorAll('#tbPartidas .inp-concepto');
+  if (ins.length) ins[ins.length - 1].focus();
+  recalc();
+};
+
+// Selector de cliente con buscador (propietario 'prop' / solicitante 'sol')
+function htmlCliente(k, etiqueta) {
+  return '<div class="form-field" id="w-' + k + '"><label>' + etiqueta + '</label>' +
+    '<div id="t-' + k + '" class="det-val" style="display:none;padding:9px 0"></div>' +
+    '<div class="ac-wrap" id="aw-' + k + '"><input type="text" id="b-' + k + '" placeholder="Buscar cliente por nombre o CIF..." autocomplete="off">' +
+      '<div class="ac-dropdown" id="d-' + k + '"></div></div>' +
+    '<div id="n-' + k + '" style="display:none;margin-top:8px">' +
+      '<label>CIF del cliente nuevo (opcional)</label><input type="text" id="c-' + k + '" placeholder="CIF" style="text-transform:uppercase">' +
+      '<div class="nota-campo">Se crea como cliente nuevo al guardar la oferta.</div></div>' +
+  '</div>';
+}
+function montarCliente(k) {
+  var inp = document.getElementById('b-' + k);
+  var ac = acBuscador({
+    input: inp, dropdown: document.getElementById('d-' + k),
+    items: function() { return clientes.filter(function(c) { return c.activo !== false; }); },
+    texto: function(c) { return (c.nombre || '') + ' ' + (c.cif || ''); },
+    render: function(c) {
+      return '<span class="ac-nombre">' + escHtml(c.nombre) + '</span>' + (c.cif ? '<span class="ac-lugar">' + escHtml(c.cif) + '</span>' : '');
+    },
+    onElegir: function(c) { elegirCliente(k, { id: c.id, nombre: c.nombre, cif: c.cif || '' }); },
+    crear: function(q) {
+      return { html: '<span class="ac-nombre">+ Crear cliente nuevo «' + escHtml(q) + '»</span>',
+               onCrear: function(q) { elegirCliente(k, { id: '', nombre: q, cif: '', nuevo: true }); } };
+    }
+  });
+  inp.oninput = function() { pick[k] = null; document.getElementById('n-' + k).style.display = 'none'; ac.buscar(); };
+}
+function elegirCliente(k, c) {
+  pick[k] = c;
+  document.getElementById('b-' + k).value = c ? c.nombre : '';
+  document.getElementById('n-' + k).style.display = c && c.nuevo ? '' : 'none';
+}
+// Propietario fijado por la instalación existente (texto, no se elige) o libre (buscador).
+function fijarPropietario(c) {
+  var t = document.getElementById('t-prop');
+  document.getElementById('aw-prop').style.display = c ? 'none' : '';
+  document.getElementById('n-prop').style.display = 'none';
+  t.style.display = c ? '' : 'none';
+  t.textContent = c ? c.nombre + (c.cif ? ' · ' + c.cif : '') + '  (el de la instalación)' : '';
+  if (c) pick.prop = c;
+  else if (pick.prop && pick.prop.deInstalacion) { pick.prop = null; document.getElementById('b-prop').value = ''; }
+}
+window.onMismoSolicitante = function() {
+  document.getElementById('sol-wrap').style.display = document.getElementById('fMismoSol').checked ? 'none' : '';
+};
+function ponerSolicitante(mismo, c) {
+  document.getElementById('fMismoSol').checked = !!mismo;
+  if (!mismo) elegirCliente('sol', c || null);
+  onMismoSolicitante();
+}
 
 function mostrarForm(ofertaId, datos) {
   vistaActual = 'form';
   editId = ofertaId || null;
   udPrecargado = null;
+  pick = { prop: null, sol: null };
   document.getElementById('hdrTitle').textContent = ofertaId ? 'Editar oferta' : 'Nueva oferta';
   document.getElementById('btnNueva').style.display = 'none';
 
   var normasChk  = (datos && datos.normas)    ? datos.normas    : [];
   var partidas   = (datos && datos.partidas)  ? datos.partidas  : PARTIDAS.map(function(c) { return { concepto:c, costeUnitario:0, unidades:0 }; });
   var descuento  = (datos && datos.descuento) ? datos.descuento : 0;
-
-  var optsCliente = clientes.map(function(c) {
-    var sel = datos && datos.clienteId === c.id ? ' selected' : '';
-    return '<option value="' + escHtml(c.id) + '"' + sel + '>' + escHtml(c.nombre) + '</option>';
-  }).join('');
-
   var instSelActual = (datos && datos.instalacionId) || '';
-  // Cliente actual para mostrarlo ya resuelto si se está editando una oferta con
-  // instalación existente ya elegida (no es un campo editable aparte, ver más abajo).
   var instActual = instSelActual ? instalaciones.find(function(i){ return i.id === instSelActual; }) : null;
-  var clienteDerivadoTxt = instActual ? ((clientes.find(function(c){ return c.id === instActual.propietarioId; }) || {}).nombre || instActual.propietario || '—') : '—';
 
   var normasHtml = NORMAS.map(function(n, i) {
     var chk    = normasChk.indexOf(n.ref) >= 0 ? 'checked' : '';
     var refTxt = n.ref + (n.partes ? ' ' + n.partes : '');
+    var otras  = n.ref === 'Otras';
     return '<label class="norma-row">' +
-      '<input type="checkbox" id="norma-' + i + '" value="' + escHtml(n.ref) + '" ' + chk + '>' +
-      '<div><div class="norma-ref">' + escHtml(refTxt) + '</div>' +
-      '<div class="norma-titulo">' + escHtml(n.titulo) + (n.fecha ? ' · ' + n.fecha : '') + '</div></div>' +
-      '</label>';
+      '<input type="checkbox" id="norma-' + i + '" value="' + escHtml(n.ref) + '" ' + chk +
+        (otras ? ' onchange="document.getElementById(\'fNormaOtrasWrap\').style.display=this.checked?\'\':\'none\'"' : '') + '>' +
+      '<div style="flex:1"><div class="norma-ref">' + escHtml(refTxt) + '</div>' +
+      '<div class="norma-titulo">' + escHtml(n.titulo) + (n.fecha ? ' · ' + n.fecha : '') + '</div>' +
+      (otras ? '<div id="fNormaOtrasWrap" style="margin-top:6px' + (chk ? '' : ';display:none') + '">' +
+        '<input type="text" id="fNormaOtras" placeholder="Qué norma(s): referencia y título" value="' + escHtml((datos && datos.normaOtras) || '') + '"></div>' : '') +
+      '</div></label>';
   }).join('');
 
-  var filas = partidas.map(function(p, i) {
-    var sub = (parseFloat(p.costeUnitario) || 0) * (parseFloat(p.unidades) || 0);
-    return '<tr><td style="font-size:11px">' + escHtml(p.concepto) + '</td>' +
-      '<td class="td-r"><input class="inp-num" type="number" min="0" step="0.01" id="cu-' + i + '" value="' + (p.costeUnitario || 0) + '" oninput="recalc()"></td>' +
-      '<td class="td-r"><input class="inp-num" type="number" min="0" step="1"    id="ud-' + i + '" value="' + (p.unidades || 0)      + '" oninput="recalc()"></td>' +
-      '<td class="td-r" id="sub-' + i + '">' + fmtEur(sub) + '</td></tr>';
-  }).join('');
+  var filas = partidas.map(function(p, i) { return filaPartida(p, i >= PARTIDAS.length); }).join('');
 
   document.getElementById('content').innerHTML =
     '<div class="sec-label">Instalación</div>' +
@@ -294,80 +376,89 @@ function mostrarForm(ofertaId, datos) {
         // fInstalacion guarda el id elegido (o "__nueva__"); el texto visible es solo para buscar.
         '<input type="hidden" id="fInstalacion" value="' + escHtml(instSelActual) + '">' +
         '<div class="ac-wrap">' +
-          '<input type="text" id="fInstalacionBuscar" placeholder="Buscar por nombre, municipio o código..." autocomplete="off" oninput="onBuscarInstalacion()" value="' + escHtml(instActual ? (instActual.nombre || '') : '') + '">' +
+          '<input type="text" id="fInstalacionBuscar" placeholder="Buscar por nombre, municipio o código..." autocomplete="off" value="' + escHtml(instActual ? (instActual.nombre || '') : '') + '">' +
           '<div class="ac-dropdown" id="acDropdown"></div>' +
         '</div></div>' +
-      '<div class="form-field" id="fClienteDerivadoWrap"' + (instSelActual && instSelActual !== '__nueva__' ? '' : ' style="display:none"') + '>' +
-        '<label>Cliente (de la instalación)</label>' +
-        '<div class="det-val" id="fClienteDerivadoTxt" style="padding:9px 0">' + escHtml(clienteDerivadoTxt) + '</div>' +
-      '</div>' +
       '<div class="form-field" id="fInstalacionNuevaWrap" style="display:none">' +
         '<label>Nombre de la instalación nueva</label><input type="text" id="fInstalacionNuevaNombre" placeholder="Nombre">' +
-        '<label style="margin-top:8px">Código corto (ej. CLF)</label><input type="text" id="fInstalacionNuevaCodigo" placeholder="CÓDIGO" style="text-transform:uppercase">' +
-        '<label style="margin-top:8px">Cliente</label>' +
-        '<select id="fClienteNueva" onchange="onCambioClienteNueva()">' +
-          '<option value="">— Selecciona cliente —</option>' + optsCliente +
-          '<option value="__nuevo__">+ Crear cliente nuevo</option>' +
-        '</select>' +
-        '<div id="fClienteNuevoWrap" style="display:none;margin-top:8px">' +
-          '<label>Nombre del cliente nuevo</label><input type="text" id="fClienteNuevoNombre" placeholder="Nombre / razón social">' +
-          '<label style="margin-top:8px">CIF (opcional)</label><input type="text" id="fClienteNuevoCif" placeholder="CIF" style="text-transform:uppercase">' +
-        '</div>' +
-        '<div style="font-size:11px;color:var(--muted);margin-top:8px">Dirección, gestor y demás se completan más adelante — no hace falta tenerlos ahora para hacer la oferta.</div>' +
+        '<label style="margin-top:8px">Código corto (ej. CLF)</label><input type="text" id="fInstalacionNuevaCodigo" placeholder="CÓDIGO" style="text-transform:uppercase" oninput="comprobarCodigoNuevo()">' +
+        '<div id="fCodigoAviso" class="aviso-campo" style="display:none"></div>' +
+        '<div class="nota-campo">Dirección, gestor y demás se completan más adelante — no hace falta tenerlos ahora para hacer la oferta.</div>' +
       '</div>' +
+    '</div>' +
+    '<div class="sec-label">Propietario y solicitante</div>' +
+    '<div class="form-card" style="overflow:visible">' +
+      htmlCliente('prop', 'Propietario') +
+      '<div class="form-field"><label class="chk-linea"><input type="checkbox" id="fMismoSol" checked onchange="onMismoSolicitante()"> El solicitante es el propietario</label>' +
+        '<div class="nota-campo">La oferta va dirigida al solicitante (portada, memoria económica y aceptación).</div></div>' +
+      '<div id="sol-wrap" style="display:none">' + htmlCliente('sol', 'Solicitante') + '</div>' +
     '</div>' +
     '<div class="sec-label">Normas aplicables</div>' +
     '<div class="form-card">' + normasHtml + '</div>' +
     '<div class="sec-label">Memoria económica</div>' +
     '<div class="form-card"><div class="partidas-wrap"><table class="partidas-table">' +
       '<thead><tr><th>Concepto</th><th style="text-align:right">€/ud.</th><th style="text-align:right">Uds.</th><th style="text-align:right">Subtotal</th></tr></thead>' +
-      '<tbody>' + filas + '</tbody></table></div></div>' +
+      '<tbody id="tbPartidas">' + filas + '</tbody></table></div>' +
+      '<div style="padding:8px 14px"><button type="button" class="btn-sec" onclick="anadirConcepto()">+ Añadir concepto</button></div>' +
+      '<div class="nota-campo" style="padding:0 14px 10px">En el PDF solo salen las partidas con importe.</div></div>' +
     '<div class="form-card">' +
       '<div class="form-field"><label>Descuento (€)</label>' +
         '<input type="number" id="fDescuento" min="0" step="0.01" value="' + (descuento || 0) + '" oninput="recalc()"></div>' +
       '<div id="totBlock"></div>' +
     '</div>' +
+    '<div class="sec-label">Exclusiones</div>' +
+    '<div class="form-card"><div class="form-field">' +
+      '<textarea id="fExclusiones" placeholder="Opcional. Sale en el PDF, tras «Emisión de resultados», con el título «Exclusiones».">' + escHtml((datos && datos.exclusiones) || '') + '</textarea>' +
+    '</div></div>' +
     '<button class="btn-primary" onclick="guardarOferta()">Guardar oferta</button>';
 
+  montarInstalacion();
+  montarCliente('prop');
+  montarCliente('sol');
+  if (instSelActual) onCambioInstalacion();
+  if (datos) {
+    // Ofertas guardadas antes de propietario/solicitante: el cliente era a la vez las dos cosas.
+    var propId = datos.propietarioId !== undefined ? datos.propietarioId : datos.clienteId;
+    var propNom = datos.propietarioNombre !== undefined ? datos.propietarioNombre : datos.clienteNombre;
+    if (!pick.prop && propNom) elegirCliente('prop', { id: propId || '', nombre: propNom, cif: (clientePorId(propId) || {}).cif || '' });
+    var solId = datos.solicitanteId !== undefined ? datos.solicitanteId : propId;
+    var solNom = datos.solicitanteNombre !== undefined ? datos.solicitanteNombre : propNom;
+    var mismo = (solId || '') === (propId || '') && normBusqueda(solNom) === normBusqueda(propNom);
+    ponerSolicitante(mismo, mismo ? null : { id: solId || '', nombre: solNom, cif: (clientePorId(solId) || {}).cif || '' });
+  }
   recalc();
 }
 
-// Buscador de instalación (mismo criterio que nueva-inspeccion.html: nombre, municipio,
-// código y alias). Al escribir se deshace la selección anterior hasta elegir otra.
-window.onBuscarInstalacion = function() {
-  var v = document.getElementById('fInstalacionBuscar').value;
-  var dropdown = document.getElementById('acDropdown');
-  document.getElementById('fInstalacion').value = '';
-  onCambioInstalacion();
-  if (v.trim().length < 2) { dropdown.style.display = 'none'; return; }
-  var norm = function(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); };
-  var q = norm(v.trim());
-  var resultados = instalaciones.filter(function(i) {
-    return norm(i.nombre).includes(q) ||
-           norm(i.municipio).includes(q) ||
-           norm(i.codigo).includes(q) ||
-           (i.aliases || []).some(function(a) { return norm(a).includes(q); }) ||
-           (i.aka    || []).some(function(a) { return norm(a).includes(q); });
-  }).slice(0, 8);
-  dropdown.innerHTML = resultados.map(function(i) {
-    var propNombre = (clientes.find(function(c){ return c.id === i.propietarioId; }) || {}).nombre || i.propietario || '';
-    var lugar = [propNombre, [i.municipio, i.provincia].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
-    var cod = i.codigo ? ' <span style="font-size:10px;font-family:monospace;color:var(--gold)">(' + escHtml(i.codigo) + ')</span>' : '';
-    return '<div class="ac-item" data-id="' + escHtml(i.id) + '" onclick="seleccionarInstalacionOferta(this.dataset.id)">' +
-      '<span class="ac-nombre">' + escHtml(i.nombre || 'Sin nombre') + cod + '</span>' +
-      (lugar ? '<span class="ac-lugar">' + escHtml(lugar) + '</span>' : '') +
-      '</div>';
-  }).join('') +
-  '<div class="ac-item ac-crear" onclick="seleccionarInstalacionOferta(\'__nueva__\')">' +
-    '<span class="ac-nombre">+ Crear instalación nueva «' + escHtml(v.trim()) + '»</span>' +
-  '</div>';
-  dropdown.style.display = 'block';
-};
+// Buscador de instalación (nombre, municipio, código y alias), con el buscador común de utils.js.
+function montarInstalacion() {
+  var inp = document.getElementById('fInstalacionBuscar');
+  var ac = acBuscador({
+    input: inp, dropdown: document.getElementById('acDropdown'),
+    items: function() { return instalaciones.filter(function(i) { return i.activo !== false; }); },
+    texto: function(i) { return [i.nombre, i.municipio, i.codigo].concat(i.aliases || [], i.aka || []).join(' | '); },
+    render: function(i) {
+      var propNombre = (clientePorId(i.propietarioId) || {}).nombre || i.propietario || '';
+      if (propNombre === '__PENDIENTE__') propNombre = '';
+      var lugar = [propNombre, [i.municipio, i.provincia].filter(function(x) { return x && x !== '__PENDIENTE__'; }).join(', ')].filter(Boolean).join(' · ');
+      var cod = i.codigo && i.codigo !== '__PENDIENTE__' ? ' <span style="font-size:10px;font-family:monospace;color:var(--gold)">(' + escHtml(i.codigo) + ')</span>' : '';
+      return '<span class="ac-nombre">' + escHtml(i.nombre || 'Sin nombre') + cod + '</span>' + (lugar ? '<span class="ac-lugar">' + escHtml(lugar) + '</span>' : '');
+    },
+    onElegir: function(i) { seleccionarInstalacionOferta(i.id); },
+    crear: function(q) {
+      return { html: '<span class="ac-nombre">+ Crear instalación nueva «' + escHtml(q) + '»</span>',
+               onCrear: function() { seleccionarInstalacionOferta('__nueva__'); } };
+    }
+  });
+  inp.oninput = function() {
+    document.getElementById('fInstalacion').value = '';
+    onCambioInstalacion();
+    ac.buscar();
+  };
+}
 
 window.seleccionarInstalacionOferta = function(id) {
   var buscar = document.getElementById('fInstalacionBuscar');
   document.getElementById('fInstalacion').value = id;
-  document.getElementById('acDropdown').style.display = 'none';
   if (id === '__nueva__') {
     var nom = document.getElementById('fInstalacionNuevaNombre');
     if (nom && !nom.value) nom.value = buscar.value.trim();
@@ -378,35 +469,48 @@ window.seleccionarInstalacionOferta = function(id) {
   onCambioInstalacion();
 };
 
-document.addEventListener('click', function(e) {
-  var dd = document.getElementById('acDropdown');
-  if (dd && !e.target.closest('.ac-wrap')) dd.style.display = 'none';
-});
+// Código de la instalación nueva: aviso en vivo si ya existe (también entre las inactivas).
+window.comprobarCodigoNuevo = function() {
+  var cod = ((document.getElementById('fInstalacionNuevaCodigo') || {}).value || '').trim();
+  var av = document.getElementById('fCodigoAviso');
+  var ya = instalacionConCodigo(cod);
+  av.style.display = ya ? '' : 'none';
+  av.textContent = ya ? 'El código ' + cod.toUpperCase() + ' ya lo usa «' + (ya.nombre || ya.id) + '»' + (ya.activo === false ? ' (inactiva)' : '') + '. Elige otro.' : '';
+  return !ya;
+};
 
 window.onCambioInstalacion = function() {
   var val = (document.getElementById('fInstalacion') || {}).value || '';
   var wrapNueva = document.getElementById('fInstalacionNuevaWrap');
-  var wrapDerivado = document.getElementById('fClienteDerivadoWrap');
-  if (wrapNueva)    wrapNueva.style.display    = val === '__nueva__' ? '' : 'none';
-  if (wrapDerivado) wrapDerivado.style.display = (val && val !== '__nueva__') ? '' : 'none';
-  if (val && val !== '__nueva__') {
-    var inst = instalaciones.find(function(i) { return i.id === val; });
-    // Cliente: se muestra ya resuelto desde el propietario real de la instalación — no
-    // es un campo que se pueda elegir aparte, para que nunca puedan desincronizarse.
-    var propNombre = inst ? ((clientes.find(function(c){ return c.id === inst.propietarioId; }) || {}).nombre || inst.propietario || '—') : '—';
-    var txtEl = document.getElementById('fClienteDerivadoTxt');
-    if (txtEl) txtEl.textContent = propNombre;
-    // Precargar las normas de los alcances que la instalación ya tenía — editable igual
-    // (esta oferta puede añadir un alcance nuevo marcando otra norma).
-    if (inst && inst.alcances) {
-      NORMAS.forEach(function(n, i) {
-        if (!n.alcanceApp) return;
-        var cb = document.getElementById('norma-' + i);
-        if (cb && inst.alcances.indexOf(n.alcanceApp) >= 0) cb.checked = true;
-      });
+  if (wrapNueva) wrapNueva.style.display = val === '__nueva__' ? '' : 'none';
+  var inst = (val && val !== '__nueva__') ? instalaciones.find(function(i) { return i.id === val; }) : null;
+  // Propietario: el de la instalación existente si lo tiene (no se elige aparte); si no, buscador.
+  var cl = inst && inst.propietarioId ? clientePorId(inst.propietarioId) : null;
+  fijarPropietario(inst && inst.propietarioId
+    ? { id: inst.propietarioId, nombre: cl ? cl.nombre : (inst.propietario || ''), cif: (cl && cl.cif) || (inst.cif && inst.cif !== '__PENDIENTE__' ? inst.cif : ''), deInstalacion: true }
+    : null);
+  if (!inst) return;
+  // Precargar las normas de los alcances que la instalación ya tenía — editable igual
+  // (esta oferta puede añadir un alcance nuevo marcando otra norma).
+  if (inst.alcances) {
+    NORMAS.forEach(function(n, i) {
+      if (!n.alcanceApp) return;
+      var cb = document.getElementById('norma-' + i);
+      if (cb && inst.alcances.indexOf(n.alcanceApp) >= 0) cb.checked = true;
+    });
+  }
+  // Solo en oferta nueva (no al editar una ya guardada, para no pisar datos existentes).
+  if (!editId) {
+    precargarJuegosUltimaInspeccion(val);
+    // Solicitante: el habitual de la instalación, si es otro que el propietario.
+    var sol = inst.solicitanteActual && inst.solicitanteActual !== '__PENDIENTE__' ? inst.solicitanteActual : '';
+    var propNom = pick.prop ? pick.prop.nombre : '';
+    if (!sol || normBusqueda(sol) === normBusqueda(propNom)) ponerSolicitante(true);
+    else {
+      var cs = clientePorNombre(sol);
+      ponerSolicitante(false, cs ? { id: cs.id, nombre: cs.nombre, cif: cs.cif || '' } : null);
+      if (!cs) document.getElementById('b-sol').value = sol; // sin cliente con ese nombre: hay que elegirlo o crearlo
     }
-    // Solo en oferta nueva (no al editar una ya guardada, para no pisar datos existentes).
-    if (!editId) precargarJuegosUltimaInspeccion(val);
   }
 };
 
@@ -416,8 +520,9 @@ window.onCambioInstalacion = function() {
 // Si el valor actual lo puso esta precarga (no el usuario), se sustituye al cambiar de
 // instalación; si el usuario ya lo tocó a mano, se respeta.
 var udPrecargado = null;
+function primeraUd() { return document.querySelector('#tbPartidas .inp-ud'); }
 function precargarJuegosUltimaInspeccion(instalacionId) {
-  var ud0 = document.getElementById('ud-0');
+  var ud0 = primeraUd();
   var autoAnterior = ud0 && udPrecargado !== null && parseFloat(ud0.value) === udPrecargado;
   if (autoAnterior) { ud0.value = 0; udPrecargado = null; recalc(); }
   db.collection('inspecciones').where('instalacionId', '==', instalacionId).get().then(function(snap) {
@@ -438,7 +543,7 @@ function precargarJuegosUltimaInspeccion(instalacionId) {
       return s + juegos.filter(function(j) { return j.tipo === 'R'; }).length;
     }, 0);
     if (!totalJuegos) return;
-    var ud0 = document.getElementById('ud-0');
+    var ud0 = primeraUd();
     if (ud0 && (!ud0.value || parseFloat(ud0.value) === 0)) {
       ud0.value = totalJuegos;
       udPrecargado = totalJuegos;
@@ -447,22 +552,29 @@ function precargarJuegosUltimaInspeccion(instalacionId) {
   }).catch(function(e) { console.warn('No se pudo precargar nº de juegos:', e.message); });
 }
 
-window.onCambioClienteNueva = function() {
-  var val = (document.getElementById('fClienteNueva') || {}).value || '';
-  var wrap = document.getElementById('fClienteNuevoWrap');
-  if (wrap) wrap.style.display = val === '__nuevo__' ? '' : 'none';
-};
+// Partidas del formulario: las fijas (PARTIDAS) y las añadidas a mano (extra).
+function leerPartidas() {
+  var out = [];
+  document.querySelectorAll('#tbPartidas tr.fila-partida').forEach(function(tr) {
+    var extra = tr.classList.contains('extra');
+    var p = {
+      concepto: extra ? (tr.querySelector('.inp-concepto').value || '').trim() : tr.querySelector('.concepto-fijo').textContent,
+      costeUnitario: parseFloat(tr.querySelector('.inp-cu').value) || 0,
+      unidades: parseFloat(tr.querySelector('.inp-ud').value) || 0
+    };
+    if (extra) p.extra = true;
+    out.push(p);
+  });
+  return out;
+}
 
 function recalc() {
   var total = 0;
-  for (var i = 0; i < PARTIDAS.length; i++) {
-    var cu  = parseFloat((document.getElementById('cu-' + i) || {}).value) || 0;
-    var ud  = parseFloat((document.getElementById('ud-' + i) || {}).value) || 0;
-    var sub = cu * ud;
-    total  += sub;
-    var el  = document.getElementById('sub-' + i);
-    if (el) el.textContent = fmtEur(sub);
-  }
+  document.querySelectorAll('#tbPartidas tr.fila-partida').forEach(function(tr) {
+    var sub = (parseFloat(tr.querySelector('.inp-cu').value) || 0) * (parseFloat(tr.querySelector('.inp-ud').value) || 0);
+    total += sub;
+    tr.querySelector('.td-sub').textContent = fmtEur(sub);
+  });
   var desc    = parseFloat((document.getElementById('fDescuento') || {}).value) || 0;
   var trasDes = Math.max(0, total - desc);
   var iva     = trasDes * 0.21;
@@ -479,6 +591,25 @@ function recalc() {
     '<div class="tot-row tot-iva"><span>TOTAL (con IVA)</span><span>' + fmtEur(conIva) + '</span></div>';
 }
 
+// Cliente elegido → {id, nombre, cif}. Si es nuevo, se crea (salvo que ya exista uno con el
+// mismo nombre o CIF, que se reutiliza).
+function resolverClienteElegido(k) {
+  var c = pick[k];
+  if (!c.nuevo) return Promise.resolve({ id: c.id || '', nombre: c.nombre || '', cif: c.cif || '' });
+  if (c._creado) return c._creado;
+  var cif = ((document.getElementById('c-' + k) || {}).value || '').trim().toUpperCase();
+  var ya = clientePorNombre(c.nombre) || (cif ? clientes.find(function(x) { return String(x.cif || '').toUpperCase() === cif; }) : null);
+  if (ya) return Promise.resolve({ id: ya.id, nombre: ya.nombre, cif: ya.cif || '' });
+  c._creado = db.collection('clientes').add({
+    nombre: c.nombre, cif: cif, activo: true, contactos: [], creadoEn: firebase.firestore.FieldValue.serverTimestamp()
+  }).then(function(ref) {
+    var nuevo = { id: ref.id, nombre: c.nombre, cif: cif, activo: true };
+    clientes.push(nuevo);
+    return nuevo;
+  });
+  return c._creado;
+}
+
 function guardarOferta() {
   var instSel = (document.getElementById('fInstalacion') || {}).value || '';
   if (!instSel) { showToast('Busca y elige una instalación de la lista, o crea una nueva'); return; }
@@ -488,6 +619,8 @@ function guardarOferta() {
     var el = document.getElementById('norma-' + i);
     if (el && el.checked) normas.push(n.ref);
   });
+  var normaOtras = normas.indexOf('Otras') >= 0 ? ((document.getElementById('fNormaOtras') || {}).value || '').trim() : '';
+  if (normas.indexOf('Otras') >= 0 && !normaOtras) { showToast('Escribe qué norma es «Otras»'); return; }
   // El alcance NUNCA se elige aparte — se calcula solo a partir de qué normas tienen
   // alcanceApp y están marcadas, para que no pueda desincronizarse de la norma real.
   var alcances = [];
@@ -496,29 +629,21 @@ function guardarOferta() {
   });
 
   var nombreNueva = '', codigoNueva = '';
-  var clienteSelNueva = '', clienteNuevoNombre = '', clienteNuevoCif = '';
   if (instSel === '__nueva__') {
     nombreNueva = ((document.getElementById('fInstalacionNuevaNombre') || {}).value || '').trim();
     codigoNueva = ((document.getElementById('fInstalacionNuevaCodigo') || {}).value || '').trim().toUpperCase();
     if (!nombreNueva) { showToast('Indica el nombre de la instalación nueva'); return; }
     if (!codigoNueva) { showToast('Indica un código corto para la instalación nueva'); return; }
-    if (instalaciones.some(function(i){ return (i.codigo||'').toUpperCase() === codigoNueva; })) {
-      showToast('Ese código de instalación ya existe'); return;
-    }
-    clienteSelNueva = (document.getElementById('fClienteNueva') || {}).value || '';
-    if (!clienteSelNueva) { showToast('Selecciona o crea un cliente para la instalación nueva'); return; }
-    if (clienteSelNueva === '__nuevo__') {
-      clienteNuevoNombre = ((document.getElementById('fClienteNuevoNombre') || {}).value || '').trim();
-      clienteNuevoCif    = ((document.getElementById('fClienteNuevoCif') || {}).value || '').trim().toUpperCase();
-      if (!clienteNuevoNombre) { showToast('Indica el nombre del cliente nuevo'); return; }
-    }
+    if (!comprobarCodigoNuevo()) { showToast('Ese código de instalación ya existe'); return; }
   }
 
-  var partidas = PARTIDAS.map(function(c, i) {
-    var cu = parseFloat((document.getElementById('cu-' + i) || {}).value) || 0;
-    var ud = parseFloat((document.getElementById('ud-' + i) || {}).value) || 0;
-    return { concepto: c, costeUnitario: cu, unidades: ud };
-  });
+  var mismo = document.getElementById('fMismoSol').checked;
+  if (!pick.prop) { showToast('Elige el propietario (o créalo desde el buscador)'); return; }
+  if (!mismo && !pick.sol) { showToast('Elige el solicitante, o marca que es el propietario'); return; }
+
+  var partidas = leerPartidas().filter(function(p) { return !p.extra || p.concepto || p.costeUnitario || p.unidades; });
+  if (partidas.some(function(p) { return p.extra && !p.concepto; })) { showToast('Falta el texto de un concepto añadido'); return; }
+  var exclusiones = ((document.getElementById('fExclusiones') || {}).value || '').trim();
 
   var desc    = parseFloat((document.getElementById('fDescuento') || {}).value) || 0;
   var total   = partidas.reduce(function(s, p) { return s + p.costeUnitario * p.unidades; }, 0);
@@ -528,50 +653,35 @@ function guardarOferta() {
   var btn = document.querySelector('.btn-primary');
   if (btn) { btn.disabled = true; btn.textContent = 'Guardando…'; }
 
-  // Cliente: nunca se elige aparte de la instalación — o se deriva del propietario real
-  // de una instalación ya existente, o (solo si la instalación también es nueva) se crea/
-  // elige aquí porque todavía no hay instalación de la que derivarlo.
-  var resolverCliente;
-  if (instSel !== '__nueva__') {
-    var instExistente = instalaciones.find(function(i){ return i.id === instSel; });
-    var clExistente = instExistente ? clientes.find(function(c){ return c.id === instExistente.propietarioId; }) : null;
-    resolverCliente = Promise.resolve({
-      id: instExistente ? instExistente.propietarioId : '',
-      nombre: clExistente ? clExistente.nombre : (instExistente ? instExistente.propietario : '') || ''
-    });
-  } else if (clienteSelNueva === '__nuevo__') {
-    resolverCliente = db.collection('clientes').add({
-      nombre: clienteNuevoNombre, cif: clienteNuevoCif, activo: true,
-      contactos: [], creadoEn: firebase.firestore.FieldValue.serverTimestamp()
-    }).then(function(ref) { return { id: ref.id, nombre: clienteNuevoNombre }; });
-  } else {
-    resolverCliente = Promise.resolve({
-      id: clienteSelNueva,
-      nombre: (clientes.find(function(c){ return c.id === clienteSelNueva; }) || {}).nombre || ''
-    });
-  }
-
-  resolverCliente.then(function(cliente) {
-    // Si se eligió "+ Crear instalación nueva", se crea ahora (datos mínimos — nombre,
-    // código y el cliente ya resuelto; el resto __PENDIENTE__, mismo criterio que ya usa
-    // el resto de la app para no bloquear por datos que comercial aún no tiene en fase de
-    // oferta). Si es una instalación existente, se resuelve directo sin ninguna escritura.
-    var resolverInstalacion = instSel === '__nueva__'
+  var prop, sol;
+  resolverClienteElegido('prop').then(function(p) {
+    prop = p;
+    return mismo ? p : resolverClienteElegido('sol');
+  }).then(function(s) {
+    sol = s;
+    var solDistinto = sol.id ? sol.id !== prop.id : normBusqueda(sol.nombre) !== normBusqueda(prop.nombre);
+    // Instalación nueva: datos mínimos (el resto __PENDIENTE__, mismo criterio que el resto de
+    // la app). Lleva propietario, su CIF (nueva-inspeccion.html lo carga de aquí) y solicitante.
+    return instSel === '__nueva__'
       ? db.collection('instalaciones').add({
           nombre: nombreNueva, codigo: codigoNueva, alcances: alcances,
-          propietarioId: cliente.id, propietario: cliente.nombre,
+          propietarioId: prop.id, propietario: prop.nombre, cif: prop.cif || '',
           municipio: '__PENDIENTE__', direccion: '__PENDIENTE__', provincia: '__PENDIENTE__',
-          gestorActual: '__PENDIENTE__', solicitanteActual: '', cif: '',
+          gestorActual: '__PENDIENTE__', solicitanteActual: solDistinto ? sol.nombre : '',
           activo: true
-        }).then(function(ref) { return { id: ref.id, nombre: nombreNueva }; })
-      : Promise.resolve({ id: instSel, nombre: (instalaciones.find(function(i){return i.id===instSel;})||{}).nombre || '' });
-
-    return resolverInstalacion.then(function(inst) { return { cliente: cliente, inst: inst }; });
-  }).then(function(r) {
+        }).then(function(ref) {
+          instalaciones.push({ id: ref.id, nombre: nombreNueva, codigo: codigoNueva, alcances: alcances, propietarioId: prop.id, propietario: prop.nombre, cif: prop.cif || '', activo: true });
+          return { id: ref.id, nombre: nombreNueva };
+        })
+      : { id: instSel, nombre: (instalaciones.find(function(i){ return i.id === instSel; }) || {}).nombre || '' };
+  }).then(function(inst) {
     var datosComunes = {
-      clienteId: r.cliente.id, clienteNombre: r.cliente.nombre,
-      instalacionId: r.inst.id, instalacionNombre: r.inst.nombre, alcances: alcances,
-      normas: normas, partidas: partidas, descuento: desc,
+      // clienteId/clienteNombre: a quién va dirigida la oferta (el solicitante).
+      clienteId: sol.id, clienteNombre: sol.nombre,
+      propietarioId: prop.id, propietarioNombre: prop.nombre,
+      solicitanteId: sol.id, solicitanteNombre: sol.nombre,
+      instalacionId: inst.id, instalacionNombre: inst.nombre, alcances: alcances,
+      normas: normas, normaOtras: normaOtras, partidas: partidas, descuento: desc, exclusiones: exclusiones,
       totalSinIVA: total, totalTrasDescuento: trasDes, ivaImporte: iva, totalConIVA: trasDes + iva
     };
     if (editId) {
@@ -638,6 +748,7 @@ function renderDetalle(id, o) {
   var normasTxt = (o.normas && o.normas.length)
     ? o.normas.map(function(r) {
         var n = NORMAS.filter(function(x) { return x.ref === r; })[0];
+        if (r === 'Otras' && o.normaOtras) return 'Otras: ' + o.normaOtras;
         return n ? n.ref + (n.partes ? ' ' + n.partes : '') : r;
       }).join(', ')
     : '—';
@@ -712,7 +823,9 @@ function renderDetalle(id, o) {
       '<span class="badge ' + (BADGES[o.estado] || 'badge-borrador') + '">' + (LABELS[o.estado] || o.estado) + '</span>' +
       '<div style="margin-top:12px"><div class="det-label">Oferta nº</div>' +
         '<div class="det-val" style="font-size:16px;font-weight:700;color:var(--gold);font-family:monospace">' + escHtml(o.nOferta) + '</div></div>' +
-      '<div><div class="det-label">Cliente</div><div class="det-val">' + escHtml(o.clienteNombre) + '</div></div>' +
+      '<div><div class="det-label">' + (o.propietarioNombre !== undefined && o.propietarioNombre !== o.solicitanteNombre ? 'Solicitante (destinatario)' : 'Cliente') + '</div><div class="det-val">' + escHtml(o.solicitanteNombre || o.clienteNombre) + '</div></div>' +
+      (o.propietarioNombre !== undefined && o.propietarioNombre !== o.solicitanteNombre
+        ? '<div><div class="det-label">Propietario</div><div class="det-val">' + escHtml(o.propietarioNombre) + '</div></div>' : '') +
       '<div><div class="det-label">Instalación</div><div class="det-val">' + escHtml(o.instalacionNombre || o.proyecto || '') + (o.alcances && o.alcances.length ? ' · ' + escHtml(o.alcances.join('/')) : '') + '</div></div>' +
       '<div><div class="det-label">Normas aplicables</div><div class="det-val" style="font-size:12px">' + escHtml(normasTxt) + '</div></div>' +
       '<div><div class="det-label">Fecha creación</div><div class="det-val">' + fecha + ' · ' + escHtml(o.creadoPorNombre || o.creadoPor || '') + '</div></div>' +
@@ -730,6 +843,7 @@ function renderDetalle(id, o) {
       '<div class="tot-row"><span>IVA (21%)</span><span>' + fmtEur(ivaImp) + '</span></div>' +
       '<div class="tot-row tot-iva"><span>TOTAL (con IVA)</span><span>' + fmtEur(conIva) + '</span></div>' +
     '</div>' +
+    (o.exclusiones ? '<div class="sec-label">Exclusiones</div><div class="form-card"><div class="form-field" style="white-space:pre-wrap;font-size:13px">' + escHtml(o.exclusiones) + '</div></div>' : '') +
     acciones;
 }
 
@@ -802,21 +916,24 @@ function fechaDeOferta(o) {
   return o.fechaCreacion && o.fechaCreacion.seconds ? new Date(o.fechaCreacion.seconds * 1000) : new Date();
 }
 
-function buildPDF(o, emp, fmt) {
+// Se dibuja con el total de páginas supuesto (8); si las exclusiones añaden alguna, se vuelve
+// a dibujar con el total real para que «Página X de Y» cuadre.
+function buildPDF(o, emp, fmt, nPags) {
   var jsPDF   = window.jspdf.jsPDF;
   var doc     = new jsPDF({ unit:'mm', format:'a4' });
   var W = 210, H = 297, ML = 20, MR = 20, CW = W - ML - MR;
   var GOLD    = [200, 153, 58];
   var DARK    = [26, 26, 26];
   var MUTED   = [138, 130, 120];
-  var NPAGS   = 8;
+  var NPAGS   = nPags || 8;
 
   var LIGHT   = [249, 247, 243];
   var fechaOf    = fechaDeOferta(o);
   var mesStr     = fechaOf.toLocaleString('es-ES', { month:'long' });
   var lugarFecha = 'Dos Hermanas, a ' + fechaOf.getDate() + ' de ' + mesStr + ' de ' + fechaOf.getFullYear();
   var nOferta    = o.nOferta || '';
-  var clienteNom = o.clienteNombre || '';
+  var clienteNom = o.solicitanteNombre || o.clienteNombre || '';          // destinatario
+  var propNom    = o.propietarioNombre || o.clienteNombre || clienteNom;  // dueño de las instalaciones
   var proyecto   = o.instalacionNombre || o.proyecto || '';
   // Datos de la empresa: config/empresa (los mismos que el pie del informe)
   var SEDE  = emp.sedeFiscal || emp.sedeSocial || 'C/ Gabriel Miró 3, Edificio Wertice, Planta 1ª Puerta 4, 41704 Dos Hermanas, Sevilla';
@@ -837,7 +954,9 @@ function buildPDF(o, emp, fmt) {
     doc.line(x1 !== undefined ? x1 : ML, y, x2 !== undefined ? x2 : W - MR, y);
   }
   // Pie: mismo estilo que el del informe (línea dorada, sede en dorado, web y correo)
-  function footer(pag) {
+  function pagActual() { return doc.internal.getCurrentPageInfo().pageNumber; }
+  function footer() {
+    var pag = pagActual();
     doc.setFillColor.apply(doc, GOLD);
     doc.rect(ML, H - 19, CW, 0.8, 'F');
     logo(ML, H - 16, 15);
@@ -851,7 +970,8 @@ function buildPDF(o, emp, fmt) {
     sf('normal', 6.5, MUTED);
     doc.text('Oferta nº ' + nOferta, W - MR, H - 5, { align:'right' });
   }
-  function pageHeader(pag) {
+  function pageHeader() {
+    var pag = pagActual();
     doc.setDrawColor.apply(doc, GOLD);
     doc.setLineWidth(0.5);
     doc.rect(ML, 15, CW, 22);
@@ -871,6 +991,11 @@ function buildPDF(o, emp, fmt) {
     paras.forEach(function(para, pi) {
       var lines = doc.splitTextToSize(para, maxW);
       lines.forEach(function(line, li) {
+        if (y > H - 28) {
+          var f = doc.getFont(), fs = doc.getFontSize(), tc = doc.getTextColor();
+          footer(); doc.addPage(); y = pageHeader();
+          doc.setFont(f.fontName, f.fontStyle); doc.setFontSize(fs); doc.setTextColor(tc);
+        }
         var words = line.trim().split(' ').filter(Boolean);
         if (li === lines.length - 1 || words.length <= 1) {
           doc.text(line.trim(), x, y);
@@ -924,11 +1049,11 @@ function buildPDF(o, emp, fmt) {
 
   sf('bold', 10, DARK); doc.text('Oferta nº ' + nOferta, W - MR, H * 0.72, { align:'right' });
 
-  footer(1);
+  footer();
 
   // ── PAG 2: PROPUESTA TÉCNICA ────────────────────────────────────────────
   doc.addPage();
-  var y = pageHeader(2);
+  var y = pageHeader();
 
   sf('bold', 12, GOLD); doc.text('PROPUESTA TÉCNICA', W / 2, y, { align:'center' }); y += 2;
   hline(y, ML, W - MR, GOLD, 0.3); y += 7;
@@ -936,7 +1061,7 @@ function buildPDF(o, emp, fmt) {
   sf('bold', 9, DARK); doc.text('Antecedentes', ML, y); y += 5;
   sf('normal', 8, DARK);
   y = justifiedText(
-    clienteNom + ' dispone de una serie de instalaciones destinadas a uso recreativo, deportivo o de ocio, compuestas por equipamientos cuya seguridad debe verificarse conforme a la normativa vigente aplicable.\n\n' +
+    propNom + ' dispone de una serie de instalaciones destinadas a uso recreativo, deportivo o de ocio, compuestas por equipamientos cuya seguridad debe verificarse conforme a la normativa vigente aplicable.\n\n' +
     'La dirección, buscando garantizar la calidad y seguridad de sus instalaciones, solicita la realización de una inspección técnica por entidad especializada, con el fin de evaluar el grado de cumplimiento respecto a las normas de referencia indicadas en la presente oferta.\n\n' +
     'Es por este motivo por el que se pone en contacto con ARP Prevención S.L., para poder poner en conformidad a la normativa en vigencia una zona de la instalación que gestiona.\n\n' +
     'Por este motivo, y dado que ARP Prevención S.L. dispone de los medios técnicos, humanos y materiales necesarios para la realización de este tipo de actuaciones, se elabora la presente oferta para la ejecución de los ensayos y verificaciones conforme a la normativa aplicable de las instalaciones.',
@@ -970,11 +1095,11 @@ function buildPDF(o, emp, fmt) {
     'Documentos externos aplicables a la instalación.'
   ], ML, y, CW, 5);
 
-  footer(2);
+  footer();
 
   // ── PAG 3: EVALUACIONES + EMISIÓN ───────────────────────────────────────
   doc.addPage();
-  y = pageHeader(3);
+  y = pageHeader();
 
   sf('bold', 8, DARK);
   doc.text('Evaluaciones realizadas in situ', ML, y);
@@ -1002,34 +1127,46 @@ function buildPDF(o, emp, fmt) {
   y += 6;
   sf('normal', 8, DARK);
   y = justifiedText('Si los resultados fueran satisfactorios y se dispusiera de la documentación técnica exigida por la normativa aplicable, se procederá a la emisión del informe técnico y, en su caso, del certificado de conformidad correspondiente.', ML, y, CW, 5) + 5;
-  justifiedText('En caso de detectarse no conformidades, se emitirá informe detallado con indicación de las deficiencias detectadas, debiendo procederse a su subsanación para posterior verificación y emisión del certificado final.', ML, y, CW, 5);
+  y = justifiedText('En caso de detectarse no conformidades, se emitirá informe detallado con indicación de las deficiencias detectadas, debiendo procederse a su subsanación para posterior verificación y emisión del certificado final.', ML, y, CW, 5) + 6;
 
-  footer(3);
+  // Exclusiones: solo si la oferta las tiene
+  if (o.exclusiones) {
+    if (y > H - 45) { footer(); doc.addPage(); y = pageHeader(); }
+    sf('bold', 8, DARK);
+    doc.text('Exclusiones', ML, y);
+    doc.setLineWidth(0.3); doc.setDrawColor.apply(doc, DARK);
+    doc.line(ML, y + 1.5, ML + doc.getTextWidth('Exclusiones'), y + 1.5);
+    y += 6;
+    sf('normal', 8, DARK);
+    justifiedText(o.exclusiones.replace(/\r?\n\s*\r?\n/g, '\n\n'), ML, y, CW, 5);
+  }
+
+  footer();
 
   // ── PAG 4: NORMAS ───────────────────────────────────────────────────────
   doc.addPage();
-  y = pageHeader(4);
+  y = pageHeader();
 
   sf('bold', 12, GOLD); doc.text('NORMAS Y STANDARDS EUROPEOS', W / 2, y, { align:'center' }); y += 8;
 
   var normasSelec = o.normas || [];
   var normasFilt  = NORMAS.filter(function(n) { return normasSelec.indexOf(n.ref) >= 0; });
   var normasBody  = normasFilt.map(function(n) {
-    return [n.ref + (n.partes ? '\n' + n.partes : ''), n.titulo, n.fecha, ''];
+    if (n.ref === 'Otras') return ['Otras', o.normaOtras || n.titulo, ''];
+    return [n.ref + (n.partes ? '\n' + n.partes : ''), n.titulo, n.fecha];
   });
 
   doc.autoTable({
     startY: y,
-    head: [['Referencia', 'Título', 'Fecha', 'Aplicable']],
+    head: [['Referencia', 'Título', 'Fecha']],
     body: normasBody,
     margin: { left: ML, right: MR },
     styles: { fontSize: 8, cellPadding: 3 },
     headStyles: { fillColor: GOLD, textColor: 255, fontStyle: 'bold' },
     columnStyles: {
       0: { cellWidth: 45, fontStyle: 'bold', halign: 'center' },
-      1: { cellWidth: 80 },
-      2: { cellWidth: 22, halign: 'center' },
-      3: { cellWidth: 20, halign: 'center' }
+      1: { cellWidth: 100 },
+      2: { cellWidth: 25, halign: 'center' }
     },
     alternateRowStyles: { fillColor: [249, 247, 243] }
   });
@@ -1038,11 +1175,11 @@ function buildPDF(o, emp, fmt) {
   sf('italic', 8, MUTED);
   justifiedText('Los trabajos se realizarán conforme a los procedimientos internos del Sistema de Gestión de ARP Prevención S.L.', ML, y, CW, 5);
 
-  footer(4);
+  footer();
 
   // ── PAG 5: MEMORIA ECONÓMICA ────────────────────────────────────────────
   doc.addPage();
-  y = pageHeader(5);
+  y = pageHeader();
 
   sf('bold', 12, GOLD); doc.text('MEMORIA ECONÓMICA', W / 2, y, { align:'center' }); y += 3;
   hline(y, ML, W - MR, GOLD, 0.4); y += 8;
@@ -1060,7 +1197,7 @@ function buildPDF(o, emp, fmt) {
   var ivaImp  = o.ivaImporte         || 0;
   var conIva  = o.totalConIVA        || 0;
 
-  var presBody = (o.partidas || []).map(function(p) {
+  var presBody = (o.partidas || []).filter(function(p) { return (p.costeUnitario || 0) * (p.unidades || 0) > 0; }).map(function(p) {
     return [p.concepto, fmtEur(p.costeUnitario), String(p.unidades || 0), fmtEur((p.costeUnitario || 0) * (p.unidades || 0))];
   });
   var presFooter = [
@@ -1100,11 +1237,11 @@ function buildPDF(o, emp, fmt) {
   sf('bold', 9, DARK); doc.text('Jose Manuel Moreno Vélez', W - MR, y, { align:'right' }); y += 5;
   sf('normal', 9, DARK); doc.text('Director Técnico', W - MR, y, { align:'right' });
 
-  footer(5);
+  footer();
 
   // ── PAG 6: CONDICIONES LIMITATIVAS ──────────────────────────────────────
   doc.addPage();
-  y = pageHeader(6);
+  y = pageHeader();
 
   sf('bold', 9, DARK);
   doc.text('ANEXO: CONDICIONES LIMITATIVAS DE RESPONSABILIDAD CONTRACTUAL.', ML, y);
@@ -1136,11 +1273,11 @@ function buildPDF(o, emp, fmt) {
     y += lines.length * 4.2 + 2.5;
   });
 
-  footer(6);
+  footer();
 
   // ── PAG 7: PROTECCIÓN DE DATOS ──────────────────────────────────────────
   doc.addPage();
-  y = pageHeader(7);
+  y = pageHeader();
 
   sf('bold', 10, DARK); doc.text('PROTECCIÓN DE DATOS DE CARÁCTER PERSONAL', W / 2, y, { align:'center' }); y += 3;
   hline(y, ML, W - MR, GOLD, 0.4); y += 8;
@@ -1180,11 +1317,11 @@ function buildPDF(o, emp, fmt) {
   y = justifiedText('Podrá ejercer los derechos de acceso, rectificación, supresión, limitación del tratamiento, portabilidad y oposición, así como la revocación del consentimiento prestado, dirigiendo su solicitud a la dirección indicada anteriormente o al correo electrónico: ' + EMAIL, ML, y, CW, 5) + 5;
   justifiedText('Asimismo, podrá presentar reclamación ante la Agencia Española de Protección de Datos si considera que el tratamiento no se ajusta a la normativa vigente.', ML, y, CW, 5);
 
-  footer(7);
+  footer();
 
   // ── PAG 8: ACEPTACIÓN Y FORMA DE PAGO ──────────────────────────────────
   doc.addPage();
-  y = pageHeader(8);
+  y = pageHeader();
 
   sf('bold', 12, GOLD); doc.text('ACEPTACIÓN Y FORMA DE PAGO', W / 2, y, { align:'center' }); y += 3;
   hline(y, ML, W - MR, GOLD, 0.4); y += 10;
@@ -1215,9 +1352,10 @@ function buildPDF(o, emp, fmt) {
   sf('normal', 8, MUTED); doc.text('B 64399793', W - MR, y - 2, { align:'right' });
   sf('bold', 9, DARK); doc.text('ARP PREVENCIÓN S.L.', W - MR, y + 4, { align:'right' });
 
-  footer(8);
+  footer();
 
   // ── GUARDAR ─────────────────────────────────────────────────────────────
+  if (doc.getNumberOfPages() !== NPAGS) return buildPDF(o, emp, fmt, doc.getNumberOfPages());
   var filename = 'Oferta_' + nOferta.replace(/\//g, '_') + '.pdf';
   doc.save(filename);
 }

@@ -230,7 +230,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
-<script src="utils.js?v=2"></script>
+<script src="utils.js?v=3"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -390,10 +390,25 @@
       });
       if (preInstalacionId && instalacionesList.some(function(i){ return i.id === preInstalacionId; })) {
         seleccionarInstalacion(preInstalacionId);
+        solicitanteDeOferta();
       }
     }).catch(function(e) { console.warn("No se pudieron cargar instalaciones:", e.message); });
   }
 
+
+  // Desde una oferta: el solicitante es el de la oferta (si no es el propietario; si lo es,
+  // el campo queda vacío, que es como se indica que no difiere).
+  function solicitanteDeOferta() {
+    if (!preOfertaId) return;
+    db.collection("ofertas").doc(preOfertaId).get().then(function(snap) {
+      if (!snap.exists) return;
+      var o = snap.data();
+      if (o.solicitanteNombre === undefined) return; // oferta anterior a propietario/solicitante
+      var distinto = o.solicitanteId ? o.solicitanteId !== o.propietarioId
+        : normBusqueda(o.solicitanteNombre) !== normBusqueda(o.propietarioNombre);
+      document.getElementById("solicitante").value = distinto ? (o.solicitanteNombre || "") : "";
+    }).catch(function(e) { console.warn("No se pudo leer la oferta:", e.message); });
+  }
 
   window.onNombreInput = function() {
     var v = document.getElementById("nombreInstalacion").value;

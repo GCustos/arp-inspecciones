@@ -226,6 +226,57 @@ function buscarPlantillaCircuitos(db, instalacionId, alcance) {
 }
 
 /**
+ * Buscador con desplegable sobre una lista en memoria (instalaciones, clientes…). Una sola
+ * implementación para los buscadores que la usan (ofertas.html: instalación, propietario y
+ * solicitante). Necesita en la página el CSS .ac-wrap/.ac-dropdown/.ac-item.
+ *   opts.input, opts.dropdown   elementos (el dropdown dentro de un .ac-wrap)
+ *   opts.items()                array donde buscar
+ *   opts.texto(item)            texto en el que se busca (sin acentos ni mayúsculas)
+ *   opts.render(item)           HTML interior del .ac-item (ya escapado)
+ *   opts.onElegir(item)
+ *   opts.crear(q)               opcional → {html, onCrear(q)}: última opción «+ Crear …»
+ *   opts.max (8), opts.min (2)
+ * Devuelve {buscar, cerrar}; buscar() se llama desde el oninput del input.
+ */
+function normBusqueda(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+function acBuscador(opts) {
+  var max = opts.max || 8, min = opts.min || 2, res = [];
+  function cerrar() { opts.dropdown.style.display = 'none'; }
+  function buscar() {
+    var v = opts.input.value.trim();
+    if (v.length < min) { cerrar(); return; }
+    var q = normBusqueda(v);
+    res = opts.items().filter(function(it) { return normBusqueda(opts.texto(it)).indexOf(q) >= 0; }).slice(0, max);
+    var crear = opts.crear ? opts.crear(v) : null;
+    if (!res.length && !crear) { cerrar(); return; }
+    opts.dropdown.innerHTML = res.map(function(it, i) {
+      return '<div class="ac-item" data-i="' + i + '">' + opts.render(it) + '</div>';
+    }).join('') + (crear ? '<div class="ac-item ac-crear" data-i="crear">' + crear.html + '</div>' : '');
+    opts.dropdown.style.display = 'block';
+    opts.dropdown.onclick = function(e) {
+      var el = e.target.closest('.ac-item');
+      if (!el) return;
+      cerrar();
+      if (el.getAttribute('data-i') === 'crear') crear.onCrear(v);
+      else opts.onElegir(res[+el.getAttribute('data-i')]);
+    };
+  }
+  return { buscar: buscar, cerrar: cerrar };
+}
+// Un clic fuera de un buscador cierra su desplegable.
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', function(e) {
+    var dds = document.querySelectorAll('.ac-dropdown');
+    for (var i = 0; i < dds.length; i++) {
+      var w = dds[i].closest('.ac-wrap');
+      if (!w || !w.contains(e.target)) dds[i].style.display = 'none';
+    }
+  });
+}
+
+/**
  * Lista de revisiones de una inspección, de la Rev.0 a la actual, con quién hizo cada una.
  * Las revisiones cerradas salen de historialRevisiones (copia guardada al reabrir); la última
  * es el propio documento. Copias anteriores a 2026-10 no guardaban el inspector → sinDato.
