@@ -591,14 +591,18 @@ function recalc() {
     '<div class="tot-row tot-iva"><span>TOTAL (con IVA)</span><span>' + fmtEur(conIva) + '</span></div>';
 }
 
-// Cliente elegido → {id, nombre, cif}. Si es nuevo, se crea (salvo que ya exista uno con el
-// mismo nombre o CIF, que se reutiliza).
+// Cliente elegido → {id, nombre, cif}. Si es nuevo, se crea; si ya existe uno con el mismo
+// nombre o CIF, pregunta si es el mismo (utils.js resolverCliente).
 function resolverClienteElegido(k) {
   var c = pick[k];
   if (!c.nuevo) return Promise.resolve({ id: c.id || '', nombre: c.nombre || '', cif: c.cif || '' });
   if (c._creado) return c._creado;
   var cif = ((document.getElementById('c-' + k) || {}).value || '').trim();
-  c._creado = resolverCliente(db, clientes, c.nombre, cif, true);
+  c._creado = resolverCliente(db, clientes, c.nombre, cif, true).then(function(r) {
+    // Dijo que no es el cliente que ya tiene ese CIF: no se crea otra ficha con el mismo CIF
+    if (!r) { c._creado = null; throw new Error('ya hay un cliente con el CIF ' + cif.toUpperCase() + '; elígelo en el buscador o corrige el CIF'); }
+    return r;
+  });
   return c._creado;
 }
 

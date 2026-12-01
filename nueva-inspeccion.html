@@ -379,9 +379,9 @@
   };
 
   // Propietario del formulario enlazado con su ficha de cliente: el elegido en el desplegable
-  // o, si se escribió a mano, el cliente con ese CIF o nombre (utils.js resolverCliente). Si
-  // no existe, lo da de alta quien tiene permiso sobre clientes; un inspector lo deja sin
-  // enlazar (solo texto), como antes.
+  // o, si se escribió a mano, el cliente con ese CIF o nombre (utils.js resolverCliente), que
+  // pregunta si es el mismo cuando no coincide exacto. Si no existe, lo da de alta quien tiene
+  // permiso sobre clientes; un inspector lo deja sin enlazar (solo texto), como antes.
   function propietarioEnlazado() {
     if (propietarioSeleccionadoId) return Promise.resolve(propietarioSeleccionadoId);
     return resolverCliente(db, clientesData,

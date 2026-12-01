@@ -279,13 +279,26 @@ function clienteQueCoincide(lista, nombre, cif) {
 /**
  * Enlaza un propietario/cliente escrito a mano: devuelve el cliente que ya existe o, si no
  * hay y `crear` es true (rol con permiso sobre clientes), lo da de alta y lo añade a `lista`.
+ * Si el parecido no es exacto (mismo CIF con otro nombre, o el nombre escrito de otra forma)
+ * PREGUNTA si es el mismo antes de enlazar, para no unir por error dos empresas distintas:
+ *   · «Sí» → se enlaza a esa ficha.
+ *   · «No» → coincidía por CIF: se queda sin enlazar (no se crea otra ficha con el mismo CIF);
+ *            coincidía solo por nombre: se trata como cliente nuevo.
  * Promise<{id, nombre, cif} | null>. Lo usan ofertas.html y nueva-inspeccion.html.
  */
 function resolverCliente(db, lista, nombre, cif, crear) {
   nombre = String(nombre || '').trim(); cif = String(cif || '').trim().toUpperCase();
   if (!nombre || nombre === '__PENDIENTE__') return Promise.resolve(null);
   var ya = clienteQueCoincide(lista, nombre, cif);
-  if (ya) return Promise.resolve({ id: ya.id, nombre: ya.nombre, cif: ya.cif || '' });
+  if (ya) {
+    var porCif = !!cif && claveCliente(ya.cif) === claveCliente(cif);
+    var exacto = ya.nombre === nombre && (!cif || porCif);
+    if (exacto || confirm('Ya existe el cliente «' + ya.nombre + '»' + (ya.cif ? ' (CIF ' + ya.cif + ')' : '') +
+        (porCif ? ', con el mismo CIF' : ', con un nombre igual') + '.\n\nHas escrito: «' + nombre + '»' + (cif ? ' (CIF ' + cif + ')' : '') +
+        '.\n\n¿Es la misma empresa?\n\nAceptar = sí, enlazar con esa ficha.\nCancelar = no, es otra.'))
+      return Promise.resolve({ id: ya.id, nombre: ya.nombre, cif: ya.cif || '' });
+    if (porCif) return Promise.resolve(null);
+  }
   if (!crear) return Promise.resolve(null);
   return db.collection('clientes').add({
     nombre: nombre, cif: cif, activo: true, contactos: [], creadoEn: firebase.firestore.FieldValue.serverTimestamp()
