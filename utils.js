@@ -265,6 +265,39 @@ function acBuscador(opts) {
   }
   return { buscar: buscar, cerrar: cerrar };
 }
+/**
+ * Cliente que corresponde a un nombre y/o CIF escritos a mano: mismo CIF o, si no, mismo
+ * nombre sin acentos, mayúsculas, espacios ni puntuación («Agropark Aventura, S.L» =
+ * «AGROPARK AVENTURA SL.»). null si no hay ninguno.
+ */
+function claveCliente(s) { return normBusqueda(s).replace(/[^a-z0-9]/g, ''); }
+function clienteQueCoincide(lista, nombre, cif) {
+  var c = claveCliente(cif), n = claveCliente(nombre);
+  var porCif = c ? lista.filter(function(x) { return claveCliente(x.cif) === c; })[0] : null;
+  return porCif || (n ? lista.filter(function(x) { return claveCliente(x.nombre) === n; })[0] : null) || null;
+}
+/**
+ * Enlaza un propietario/cliente escrito a mano: devuelve el cliente que ya existe o, si no
+ * hay y `crear` es true (rol con permiso sobre clientes), lo da de alta y lo añade a `lista`.
+ * Promise<{id, nombre, cif} | null>. Lo usan ofertas.html y nueva-inspeccion.html.
+ */
+function resolverCliente(db, lista, nombre, cif, crear) {
+  nombre = String(nombre || '').trim(); cif = String(cif || '').trim().toUpperCase();
+  if (!nombre || nombre === '__PENDIENTE__') return Promise.resolve(null);
+  var ya = clienteQueCoincide(lista, nombre, cif);
+  if (ya) return Promise.resolve({ id: ya.id, nombre: ya.nombre, cif: ya.cif || '' });
+  if (!crear) return Promise.resolve(null);
+  return db.collection('clientes').add({
+    nombre: nombre, cif: cif, activo: true, contactos: [], creadoEn: firebase.firestore.FieldValue.serverTimestamp()
+  }).then(function(ref) {
+    var nuevo = { id: ref.id, nombre: nombre, cif: cif, activo: true };
+    lista.push(nuevo);
+    return nuevo;
+  });
+}
+// Roles que pueden crear clientes (firestore.rules: clientes → canReadAll()).
+var ROLES_CLIENTES = ['admin', 'director', 'proyecto', 'oficina', 'contabilidad'];
+
 // Un clic fuera de un buscador cierra su desplegable.
 if (typeof document !== 'undefined') {
   document.addEventListener('click', function(e) {

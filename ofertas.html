@@ -102,7 +102,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
-<script src="utils.js?v=3"></script>
+<script src="utils.js?v=4"></script>
 <script src="logo.js"></script>
 <script>
 if (!firebase.apps.length) {
@@ -597,16 +597,8 @@ function resolverClienteElegido(k) {
   var c = pick[k];
   if (!c.nuevo) return Promise.resolve({ id: c.id || '', nombre: c.nombre || '', cif: c.cif || '' });
   if (c._creado) return c._creado;
-  var cif = ((document.getElementById('c-' + k) || {}).value || '').trim().toUpperCase();
-  var ya = clientePorNombre(c.nombre) || (cif ? clientes.find(function(x) { return String(x.cif || '').toUpperCase() === cif; }) : null);
-  if (ya) return Promise.resolve({ id: ya.id, nombre: ya.nombre, cif: ya.cif || '' });
-  c._creado = db.collection('clientes').add({
-    nombre: c.nombre, cif: cif, activo: true, contactos: [], creadoEn: firebase.firestore.FieldValue.serverTimestamp()
-  }).then(function(ref) {
-    var nuevo = { id: ref.id, nombre: c.nombre, cif: cif, activo: true };
-    clientes.push(nuevo);
-    return nuevo;
-  });
+  var cif = ((document.getElementById('c-' + k) || {}).value || '').trim();
+  c._creado = resolverCliente(db, clientes, c.nombre, cif, true);
   return c._creado;
 }
 

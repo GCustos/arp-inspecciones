@@ -230,7 +230,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
-<script src="utils.js?v=3"></script>
+<script src="utils.js?v=4"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -338,12 +338,12 @@
   var propietarioSeleccionadoId = null;
 
   function cargarClientes() {
-    db.collection("clientes").where("activo", "==", true).get().then(function(snap) {
+    db.collection("clientes").get().then(function(snap) {
       clientesData = [];
       snap.forEach(function(d) { clientesData.push(Object.assign({ id: d.id }, d.data())); });
       clientesData.sort(function(a, b) { return (a.nombre||'').localeCompare(b.nombre||''); });
       var dl = document.getElementById("clientesList");
-      if (dl) dl.innerHTML = clientesData.map(function(c) {
+      if (dl) dl.innerHTML = clientesData.filter(function(c) { return c.activo !== false; }).map(function(c) {
         return '<option value="' + escHtml(c.nombre) + '">';
       }).join("");
     }).catch(function() {});
@@ -357,7 +357,7 @@
     var norm = function(s) { return (s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase(); };
     var q = norm(v);
     var res = clientesData.filter(function(c) {
-      return norm(c.nombre||"").includes(q) || norm(c.cif||"").includes(q);
+      return c.activo !== false && (norm(c.nombre||"").includes(q) || norm(c.cif||"").includes(q));
     }).slice(0, 6);
     if (!res.length) { dd.style.display = "none"; return; }
     dd.innerHTML = res.map(function(c) {
@@ -377,6 +377,24 @@
     if (c.cif) document.getElementById("cif").value = c.cif;
     document.getElementById("propDropdown").style.display = "none";
   };
+
+  // Propietario del formulario enlazado con su ficha de cliente: el elegido en el desplegable
+  // o, si se escribió a mano, el cliente con ese CIF o nombre (utils.js resolverCliente). Si
+  // no existe, lo da de alta quien tiene permiso sobre clientes; un inspector lo deja sin
+  // enlazar (solo texto), como antes.
+  function propietarioEnlazado() {
+    if (propietarioSeleccionadoId) return Promise.resolve(propietarioSeleccionadoId);
+    return resolverCliente(db, clientesData,
+      document.getElementById("propietario").value, document.getElementById("cif").value,
+      ROLES_CLIENTES.indexOf(userData.rol) >= 0
+    ).then(function(c) {
+      if (!c) return "";
+      // Con el nombre y CIF de la ficha del cliente, no con lo tecleado
+      document.getElementById("propietario").value = c.nombre;
+      if (c.cif) document.getElementById("cif").value = c.cif;
+      return c.id;
+    }).catch(function() { return ""; });
+  }
 
   // ── INSTALACIONES ──
 
@@ -716,7 +734,8 @@
       document.getElementById("loadingMsg").textContent = "Creando instalación...";
       codigoInstalacionNueva = document.getElementById("codigoNuevaInstalacion").value.trim().toUpperCase();
       instalacionIdNueva = slugify(nombre) || ("inst_" + Date.now());
-      crearInstalacionPromise = db.collection("instalaciones").doc(instalacionIdNueva).set({
+      crearInstalacionPromise = propietarioEnlazado().then(function(propId) {
+       return db.collection("instalaciones").doc(instalacionIdNueva).set({
         nombre: nombre,
         codigo: codigoInstalacionNueva,
         alcances: [selectedAlcance],
@@ -726,7 +745,7 @@
         municipio: document.getElementById("municipio").value.trim(),
         provincia: document.getElementById("provincia").value.trim(),
         propietario: document.getElementById("propietario").value.trim(),
-        propietarioId: propietarioSeleccionadoId || "",
+        propietarioId: propId,
         cif: document.getElementById("cif").value.trim(),
         gestorActual: document.getElementById("gestor").value.trim(),
         solicitanteActual: document.getElementById("solicitante").value.trim(),
@@ -735,6 +754,7 @@
         ultimaInspeccion: fecha,
         creadoPor: currentUser.email,
         fechaCreacion: firebase.firestore.FieldValue.serverTimestamp()
+       });
       });
       // Geocodificar dirección en background para el mapa público
       geocodificarInstalacion(instalacionIdNueva,
@@ -750,7 +770,8 @@
       document.getElementById("loadingMsg").textContent = "Cargando equipos...";
       return Promise.all([
         cargarEquiposInspector(selectedInspectorEmail),
-        db.collection("config").doc((selectedAlcance||"PAA").toLowerCase()).get()
+        db.collection("config").doc((selectedAlcance||"PAA").toLowerCase()).get(),
+        instalacionSeleccionada && !instalacionSeleccionada.propietarioId ? propietarioEnlazado() : ""
       ]);
     }).then(function(results) {
       var equiposMedicion = results[0];
@@ -808,6 +829,13 @@
         revisaCampo("provincia", "provincia");
         revisaCampo("propietario", "propietario");
         if (propietarioSeleccionadoId) actualizacion.propietarioId = propietarioSeleccionadoId;
+        else if (results[2]) {
+          // Sin enlazar hasta ahora: se enlaza si el propietario escrito es el de la ficha
+          // (o la ficha no tenía) o si quien crea puede cambiarlo directamente.
+          var propFicha = claveCliente(instalacionSeleccionada.propietario === PENDIENTE ? "" : instalacionSeleccionada.propietario);
+          if (esAdminODirector || !propFicha || propFicha === claveCliente(document.getElementById("propietario").value))
+            actualizacion.propietarioId = results[2];
+        }
         revisaCampo("cif", "cif");
         revisaCampo("gestorActual", "gestor");
         revisaCampo("solicitanteActual", "solicitante");
