@@ -274,9 +274,15 @@
         var u = i.ultimaInspeccion;
         var sinFecha = !u || u === PEND;
         var propietarioTxt = (i.propietario && i.propietario !== PEND) ? escHtml(i.propietario) : '';
-        var verClienteLink = i.propietarioId
-          ? '<a class="ver-cliente" href="admin-clientes.html?id=' + escHtml(i.propietarioId) + '" onclick="event.stopPropagation()">Ver cliente &#8594;</a>'
-          : '';
+        // Solicitante: se guarda como texto (solicitanteActual); su ficha se busca por nombre con
+        // la misma función que enlaza propietarios (utils.js, clienteQueCoincide).
+        var solTxt = (i.solicitanteActual && i.solicitanteActual !== PEND) ? i.solicitanteActual : '';
+        if (solTxt && normBusqueda(solTxt) === normBusqueda(i.propietario || '')) solTxt = '';
+        var solCli = solTxt ? clienteQueCoincide(todosClientesInst, solTxt, '') : null;
+        var lnk = function(id, txt) { return '<a class="ver-cliente" href="admin-clientes.html?id=' + escHtml(id) + '" onclick="event.stopPropagation()">' + txt + ' &#8594;</a>'; };
+        var verClienteLink = solTxt
+          ? (i.propietarioId ? lnk(i.propietarioId, 'Propietario') : '') + (solCli ? lnk(solCli.id, 'Solicitante') : '')
+          : (i.propietarioId ? lnk(i.propietarioId, 'Ver cliente') : '');
         var badgeClass, badgeTxt;
         if (i.inspeccionActivaId) {
           if (i.inspeccionActivaEstado === 'en_curso') { badgeClass='badge-en_curso'; badgeTxt='En Curso'; }
@@ -294,7 +300,7 @@
         html += '<div class="card" onclick="abrirModalInst(\'' + i.id + '\')">' +
           '<div class="row-info">' +
           '<div class="row-title">' + escHtml(i.nombre || i.id) + (i.codigo ? ' <span style="font-weight:400;color:var(--muted)">' + escHtml(i.codigo) + '</span>' : '') + '</div>' +
-          '<div class="row-sub">Última: ' + (sinFecha ? 'sin fecha' : escHtml(u)) + (i.provincia ? ' &middot; ' + escHtml(i.provincia) : '') + (propietarioTxt ? ' &middot; ' + propietarioTxt : '') + '</div>' +
+          '<div class="row-sub">Última: ' + (sinFecha ? 'sin fecha' : escHtml(u)) + (i.provincia ? ' &middot; ' + escHtml(i.provincia) : '') + (propietarioTxt ? ' &middot; ' + propietarioTxt : '') + (solTxt ? ' &middot; Solicita: ' + escHtml(solTxt) : '') + '</div>' +
           certLine +
           '</div>' +
           '<div class="card-actions">' +
