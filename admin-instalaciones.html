@@ -165,7 +165,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
-<script src="utils.js"></script>
+<script src="utils.js?v=4"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -226,40 +226,47 @@
       '<button class="btn-primary" onclick="abrirModalInst(null)">+ Nueva</button>' +
       '</div>' +
       '<div class="filtros">' +
-      '<span class="filtro-label">Sin inspección en</span>' +
-      '<button class="filtro-btn' + (filtroActivo==='12m'?' active':'') + '" onclick="setFiltro(\'12m\',this)">12 meses</button>' +
-      '<button class="filtro-btn' + (filtroActivo==='24m'?' active':'') + '" onclick="setFiltro(\'24m\',this)">2 años</button>' +
+      '<span class="filtro-label">Sin inspección desde hace</span>' +
+      '<button class="filtro-btn' + (filtroActivo==='12m'?' active':'') + '" onclick="setFiltro(\'12m\',this)">Más de 12 meses</button>' +
+      '<button class="filtro-btn' + (filtroActivo==='24m'?' active':'') + '" onclick="setFiltro(\'24m\',this)">Más de 2 años</button>' +
+      '<button class="filtro-btn' + (filtroActivo==='36m'?' active':'') + '" onclick="setFiltro(\'36m\',this)">Más de 3 años</button>' +
       '<button class="filtro-btn' + (filtroActivo==='todas'?' active':'') + '" onclick="setFiltro(\'todas\',this)">Todas</button>' +
+      '<span class="filtro-label" id="filtroNota" style="text-transform:none;letter-spacing:0;font-weight:400"></span>' +
       '</div>';
     document.getElementById('content').innerHTML = filtrosHtml + '<div id="lista"></div>';
   }
 
   function render() {
     var PEND = '__PENDIENTE__';
-    var umbral = filtroActivo === '12m' ? fechaHace(12) : filtroActivo === '24m' ? fechaHace(24) : null;
-    var q = textoBusqueda.trim().toLowerCase();
+    var meses = { '12m':12, '24m':24, '36m':36 }[filtroActivo];
+    var q = textoBusqueda.trim();
+    // Búsqueda por palabras, sin tildes ni mayúsculas: cada palabra tiene que estar en algún
+    // campo («tirolina huescar» → «Tirolina de Huéscar»). Al buscar se mira en TODAS (el filtro
+    // de meses no aplica): si no, una recién inspeccionada no salía para abrirle una Rev. 1.
+    var palabras = normBusqueda(q).split(/\s+/).filter(Boolean);
+    var umbral = (meses && !palabras.length) ? fechaHace(meses) : null;
+    var nota = document.getElementById('filtroNota');
+    if (nota) nota.textContent = (meses && palabras.length) ? '(al buscar se muestran todas)' : '';
     var relevantes = instData.filter(function(i) {
-      if (q) {
-        var hayMatch = (i.nombre||'').toLowerCase().includes(q) ||
-                       (i.codigo||'').toLowerCase().includes(q) ||
-                       (i.propietario||'').toLowerCase().includes(q) ||
-                       (i.localidad||'').toLowerCase().includes(q) ||
-                       (i.provincia||'').toLowerCase().includes(q);
-        if (!hayMatch) return false;
+      if (palabras.length) {
+        var txt = normBusqueda([i.nombre, i.codigo, i.propietario, i.municipio, i.localidad, i.provincia]
+          .concat(i.aliases || [], i.aka || []).join(' '));
+        return palabras.every(function(p) { return txt.indexOf(p) >= 0; });
       }
       if (!umbral) return true;
       var u = i.ultimaInspeccion;
       if (!u || u === PEND) return true;
       return u <= umbral;
     }).sort(function(a,b) {
-      if (q) return (a.nombre||'').localeCompare(b.nombre||'');
       var ua = (!a.ultimaInspeccion || a.ultimaInspeccion===PEND) ? '0000' : a.ultimaInspeccion;
       var ub = (!b.ultimaInspeccion || b.ultimaInspeccion===PEND) ? '0000' : b.ultimaInspeccion;
-      return ua < ub ? -1 : ua > ub ? 1 : 0;
+      // Buscando: la más reciente primero. Sin buscar (recuperar clientes): la más antigua primero.
+      var c = ua < ub ? -1 : ua > ub ? 1 : 0;
+      return palabras.length ? -c : c;
     });
 
     var limite = q ? relevantes.length : 50;
-    var html = '<div class="contador">' + relevantes.length + ' instalación' + (relevantes.length!==1?'es':'') + '</div>';
+    var html = '<div class="contador">' + relevantes.length + ' instalaci' + (relevantes.length!==1?'ones':'ón') + '</div>';
     if (!relevantes.length) {
       html += '<div class="empty-state">' + (q ? 'Sin resultados para "' + escHtml(q) + '".' : 'Todas las instalaciones están al día.') + '</div>';
     } else {
