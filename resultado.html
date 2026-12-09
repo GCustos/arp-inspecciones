@@ -2343,10 +2343,7 @@ Visto que el informe presenta un resultado FAVORABLE, se considera que los equip
       doc.text(dir.titulacion, PW-MR, y, {align:'right'}); y += 5;
       doc.text(dir.colegiado, PW-MR, y, {align:'right'}); y += 10;
 
-      // A la izquierda del logo (fijo abajo a la derecha, JPEG opaco) y a su altura: antes iba
-      // detrás del bloque del director y, con textos largos, el logo lo tapaba entero menos
-      // la «L» (Foixarda SAE Rev 2, 2026-12-10).
-      doc.text('FIRMA DIGITAL', PW-MR-42, PH-40, {align:'right'}); y += 15;
+      doc.text('FIRMA DIGITAL', PW-MR, y, {align:'right'}); y += 15;
 
       // Logo ARP esquina inferior derecha
       try { doc.addImage('data:image/jpeg;base64,'+LOGO_B64,'JPEG', PW-MR-40, PH-55, 38, 27); } catch(e){}
