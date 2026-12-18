@@ -1165,10 +1165,11 @@ function generarPDF(id) {
   ]).then(function(r) {
     if (!r[0].exists) return;
     var o = r[0].data(), lista = r[2] && r[2].exists ? r[2].data() : null;
-    // Oferta de proyecto: su formato no está (todavía) en la lista de documentos ENAC; si algún
-    // día se añade una fila con vinculo.tipo 'ofertaProyecto', se usa su revisión. Si no, Rev. 0.
-    var fmt = esProyecto(o) ? (formatoOferta(lista, 'ofertaProyecto') || { rev: 0, fecha: '' }) : formatoOferta(lista);
-    if (!fmt) { alert('No se encuentra la revisión del formato de oferta en la lista de documentos (fila vinculada a la oferta de la app).'); return; }
+    // Cada tipo de oferta tiene su fila en la lista de documentos ENAC (vinculo.tipo 'oferta' u
+    // 'ofertaProyecto'): de ahí salen la revisión del formato y su fecha de entrada en vigor.
+    // Sin revisión con fecha no se emite.
+    var fmt = formatoOferta(lista, esProyecto(o) ? 'ofertaProyecto' : 'oferta');
+    if (!fmt || !fmt.fecha) { alert('No se encuentra la revisión del formato de ' + (esProyecto(o) ? 'oferta de proyecto' : 'oferta') + ' con su fecha de entrada en vigor en la lista de documentos (fila vinculada a la oferta de la app).'); return; }
     // Textos de partida sin rellenar ([MUNICIPIO]…)
     if (esProyecto(o)) {
       var pend = JSON.stringify([o.titulo, o.descripcionIntro, o.descripcionDetalle, o.limitaciones, o.proyectos]).match(/\[[A-ZÁÉÍÓÚÑ ]{3,}\]/g);
@@ -1271,7 +1272,7 @@ function buildPDF(o, emp, fmt, nPags) {
     sf('bold',  8, DARK); doc.text(P ? 'REDACCIÓN DE PROYECTOS' : 'CERTIFICACIÓN RESPECTO A NORMA', ML + 28 + (CW - 60) / 2, 31, { align:'center' });
     sf('normal', 7, DARK);
     doc.text('Rev. ' + fmt.rev,     W - MR - 16, 21, { align:'center' });
-    if (fmt.fecha) doc.text('Fecha: ' + fmt.fecha, W - MR - 16, 27, { align:'center' });
+    doc.text('Fecha: ' + fmt.fecha, W - MR - 16, 27, { align:'center' });
     doc.text('Pág. ' + pag + ' / ' + NPAGS, W - MR - 16, 33, { align:'center' });
     return 44;
   }
