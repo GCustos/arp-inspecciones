@@ -21,6 +21,20 @@
     .badge-aceptada{background:#E8F5E9;color:var(--green)}
     .badge-rechazada{background:#FFEBEE;color:var(--red)}
     .oferta-fecha{font-size:10px;color:var(--muted);margin-left:auto}
+    .badge-proyecto{background:#F3E5F5;color:#7B1FA2}
+    /* oferta de proyecto */
+    .tipo-elegir{display:flex;gap:12px;flex-wrap:wrap}
+    .tipo-btn{flex:1;min-width:220px;text-align:left;background:white;border:1.5px solid var(--border);border-radius:12px;padding:18px;cursor:pointer;font-family:inherit}
+    .tipo-btn:hover{border-color:var(--gold)}
+    .tipo-btn b{display:block;font-size:15px;color:var(--dark);margin-bottom:4px}
+    .tipo-btn span{font-size:12px;color:var(--muted)}
+    .proy-item{padding:10px 14px;border-bottom:1px solid var(--border)}
+    .proy-item:last-child{border-bottom:none}
+    .proy-item textarea{min-height:70px}
+    .proy-cab{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+    .partidas-table.proy{min-width:620px}
+    .partidas-table.proy td:first-child{width:45%}
+    .inp-unidad{width:90px;padding:5px 7px;border:1.5px solid var(--border);border-radius:6px;font-size:12px;font-family:inherit}
     /* form */
     .form-card{background:white;border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:12px}
     .form-field{padding:12px 14px;border-bottom:1px solid var(--border)}
@@ -149,6 +163,63 @@ var PARTIDAS = [
   'Transporte y Kilometraje'
 ];
 
+// ─── OFERTA DE PROYECTO (tipo:'proyecto') ──────────────────────────────────
+// Ofertas que no son de inspección (redacción de proyectos, dirección de obra…): sin
+// instalación ni normas, y con los textos del modelo «OFERTA ARP PROYECTOS». Lo que en el
+// modelo iba subrayado lo escribe quien hace la oferta (estos son solo los valores de
+// partida); lo demás es fijo.
+var PROY_DEF = {
+  titulo: 'OFERTA PARA LA REDACCIÓN DE PROYECTOS',
+  descripcionIntro: 'La presente prestación tiene por objeto la redacción completa de los proyectos de ejecución correspondientes a diversas actuaciones de carácter deportivo, recreativo y de uso público en el término municipal de [MUNICIPIO], orientadas al fomento del turismo activo, la mejora de infraestructuras existentes y la puesta en valor del entorno natural.\n\nLos trabajos comprenden el desarrollo técnico integral de los siguientes proyectos:',
+  descripcionDetalle: 'La prestación incluye la definición técnica, funcional y constructiva de cada una de las actuaciones, con el grado de detalle necesario para su correcta ejecución, cumpliendo con la normativa vigente que resulte de aplicación en materia de edificación, estructuras, seguridad y salud, accesibilidad, medio ambiente y uso público.\n\nAsimismo, se contempla la adaptación de las soluciones proyectadas a las condiciones específicas del emplazamiento, teniendo en cuenta factores como la topografía, geología, accesibilidad, integración paisajística y condicionantes ambientales, garantizando en todo momento la viabilidad técnica, la seguridad de uso y la durabilidad de las infraestructuras proyectadas.\n\nLos proyectos se redactarán con un enfoque orientado a la ejecución real de las obras, incluyendo la documentación técnica necesaria para su tramitación, contratación y posterior desarrollo, tales como memoria, planos, pliego de prescripciones técnicas, mediciones, presupuesto y estudios complementarios.',
+  limitaciones: 'No se incluyen en la presente oferta estudios específicos adicionales (geotécnicos, ambientales, topográficos de detalle u otros), más allá de la información básica necesaria para la redacción del proyecto. En caso de ser requeridos, serán objeto de valoración independiente.\n\nAsimismo, quedan expresamente excluidas la gestión y tramitación de licencias, autorizaciones y permisos administrativos, así como la liquidación, gestión o abono de tasas, impuestos, tributos y cualesquiera otros gastos derivados de la tramitación administrativa o ejecución de las actuaciones, que serán responsabilidad del promotor.',
+  formaPago: '100% al recibir la documentación primaria (por proyecto entregado).',
+  validez: '2 meses',
+  lugarFirma: 'Teruel',
+  firmante: 'Mario Adell Querol'
+};
+var PROY_ANTECEDENTES = 'La empresa Adell Riesgos y Prevención S.L. (ARP Prevención) dispone de una experiencia dilatada en el tiempo en los trabajos de cálculos fluido mecánicos, estructurales y tensionales para elementos de uso público y privado, asegurando siempre su instalación y medidas de seguridad en instalaciones de ocio, turismo activo y grandes espacios.\n\n' +
+  'El propietario de ciertas instalaciones, en su compromiso con la calidad, la seguridad y la correcta adecuación de sus instalaciones, promueve la certificación de las mismas mediante una entidad acreditada en el ámbito nacional, que permita verificar su conformidad con la normativa vigente y garantizar su viabilidad técnica y condiciones de uso.\n\n' +
+  'Es por este motivo que se pone en contacto con ARP Prevención S.L. para la realización de varios proyectos.';
+// Catálogo de partida (config/catalogoProyectos lo sustituye en cuanto se guarda desde la app).
+// proyecto:true → al añadirlo sale también en la lista de la prestación y en la memoria.
+var CATALOGO_INICIAL = [
+  { nombre:'Vía ferrata', proyecto:true, precio:2500, unidad:'', descripcion:'Estudio preliminar del emplazamiento y definición del trazado, longitud, desnivel y dificultad del recorrido. Definición de los elementos de progresión, sistema de seguridad, anclajes y condiciones generales de utilización. Elaboración de planos básicos de implantación, trazado y detalles tipo, así como estimación económica de la actuación.' },
+  { nombre:'Tirolina artificial (un cable)', proyecto:true, precio:4500, unidad:'', descripcion:'Estudio preliminar de viabilidad técnica, definición de los puntos de salida y llegada, longitud, desnivel y geometría de la catenaria. Predimensionamiento de las estructuras, cable portante, anclajes y sistema de frenado. Definición de las condiciones generales de seguridad y funcionamiento, elaboración de planos básicos y estimación económica.' },
+  { nombre:'Puente tibetano (tipo aventura con línea de vida)', proyecto:true, precio:3500, unidad:'', descripcion:'Estudio preliminar del emplazamiento y definición de la geometría, longitud, altura y tipología estructural del puente. Predimensionamiento de cables portantes, elementos de paso, anclajes y sistema de línea de vida. Definición de las condiciones generales de seguridad y utilización, elaboración de planos básicos y estimación económica de la instalación.' },
+  { nombre:'Dirección de obra', proyecto:false, precio:1400, unidad:'obra', descripcion:'' },
+  { nombre:'Coordinación de seguridad y salud', proyecto:false, precio:600, unidad:'obra', descripcion:'' },
+  { nombre:'Certificación de elemento según norma característica', proyecto:false, precio:900, unidad:'instalación', descripcion:'' }
+];
+var catalogoProyectos = CATALOGO_INICIAL;
+function cargarCatalogo() {
+  return db.collection('config').doc('catalogoProyectos').get().then(function(s) {
+    if (s.exists && Array.isArray(s.data().items)) catalogoProyectos = s.data().items;
+  }).catch(function() {});
+}
+// Anexo de condiciones del modelo de proyectos (18 cláusulas con título).
+var CONDS_PROYECTO = [
+  ['Objeto y alcance del encargo', 'ARP Prevención prestará los servicios y entregará los documentos descritos en la oferta aceptada, conforme a las condiciones particulares del encargo y a las obligaciones profesionales y normativas aplicables. Quedan incluidos los trabajos, visitas, reuniones, ensayos, revisiones y entregables expresamente previstos en la oferta. En caso de discrepancia, prevalecerán las modificaciones acordadas posteriormente por escrito, seguidas de las condiciones particulares de la oferta y de este anexo.'],
+  ['Aceptación y vigencia de la oferta', 'La oferta tendrá una validez de un mes desde su fecha de emisión, salvo que indique otro plazo. El cliente recibirá la oferta y sus anexos antes de aceptarlos. La aceptación se formalizará mediante firma o por un medio electrónico que permita identificar a la persona autorizada y dejar constancia inequívoca de la referencia, revisión y documentos aceptados. Una aceptación posterior al vencimiento requerirá confirmación de ARP Prevención. Las condiciones adicionales incluidas por el cliente en su pedido requerirán aceptación expresa de ARP Prevención para incorporarse al contrato.'],
+  ['Honorarios, impuestos y gastos de terceros', 'Los honorarios se establecen para el alcance y las hipótesis recogidos en la oferta. A los importes indicados se añadirá el IVA al tipo legal aplicable. Las tasas, visados, permisos, ensayos externos y honorarios de terceros serán a cargo del cliente cuando le correspondan y figurarán como incluidos únicamente si la oferta así lo indica. Cuando ARP Prevención deba contratar o anticipar alguno de estos conceptos por cuenta del cliente, recabará previamente su conformidad.'],
+  ['Prestaciones incluidas y servicios adicionales', 'La oferta incluye la delineación necesaria para los entregables contratados, una copia impresa, un único envío ordinario de dicha copia y el certificado de actuación profesional correspondiente al encargo, cuando proceda su emisión. Las copias y envíos adicionales, la entrega de archivos editables, las visitas extraordinarias, los ensayos, las verificaciones de terceros y las gestiones administrativas se incluirán cuando se indiquen expresamente. La dirección facultativa, la coordinación de seguridad y salud y la supervisión de la ejecución requerirán contratación expresa.'],
+  ['Facturación e impago', 'La facturación y el pago se ajustarán a los hitos y vencimientos de la oferta. Las discrepancias sobre una factura se comunicarán por escrito, identificando el importe y el motivo, y el cliente abonará en plazo la parte no controvertida. Cuando concurran los requisitos de la Ley 3/2004, se devengarán los intereses de demora y la compensación por costes de cobro legalmente previstos. Ante un impago vencido, ARP Prevención podrá suspender los servicios afectados previa comunicación escrita y tras conceder cinco días hábiles para regularizarlo. La comunicación identificará el importe pendiente y los servicios afectados. La planificación se actualizará conforme a la duración de la suspensión y al tiempo razonablemente necesario para reanudar los trabajos. En los encargos con funciones legalmente asignadas en obra, la suspensión se ajustará a las obligaciones de comunicación y formalización aplicables.'],
+  ['Inicio, plazos y horario', 'Salvo pacto distinto, el plazo de ejecución comenzará cuando se haya aceptado la oferta y ARP Prevención disponga de la documentación, los accesos y, en su caso, el anticipo previsto para iniciar el encargo. El horario ordinario será de lunes a viernes no festivos, de 8:00 a 14:00 y de 15:30 a 19:00. Las actuaciones fuera de ese horario se acordarán previamente y podrán presupuestarse de forma adicional. Las fechas que dependan de administraciones, laboratorios u otros terceros se ajustarán a los tiempos efectivos de intervención de cada entidad.'],
+  ['Documentación, coordinación y acceso a las instalaciones', 'El cliente designará un interlocutor autorizado, facilitará en plazo la información necesaria y comunicará cualquier modificación relevante del proyecto, la instalación o sus condiciones de uso. Cuando haya visitas, coordinará los accesos y facilitará la información del emplazamiento y de los riesgos concurrentes que le corresponda aportar. ARP Prevención revisará la información con la diligencia exigible al servicio contratado y advertirá de las carencias o incoherencias relevantes que detecte. Si alguna carencia impide emitir una conclusión fundada, ARP Prevención indicará qué comprobaciones o datos faltan y dejará pendiente la parte afectada.'],
+  ['Cambios de alcance y revisiones', 'Los cambios de emplazamiento, geometría, materiales, cargas, aforo, uso u otras condiciones de partida que obliguen a rehacer o ampliar trabajos darán lugar a una actualización del alcance, los honorarios y los plazos, sometida a aceptación escrita antes de ejecutar los trabajos adicionales. Se incluyen las rondas de revisión previstas en la oferta y la subsanación, sin coste adicional, de los errores u omisiones imputables a ARP Prevención dentro del alcance contratado.'],
+  ['Paralización, retrasos y fuerza mayor', 'Si los trabajos se paralizan por causas imputables al cliente o a terceros cuya actuación deba coordinar el cliente, ARP Prevención comunicará por escrito la incidencia, su efecto en el plazo y los costes directos razonables que puedan resultar. El cliente abonará los trabajos efectivamente realizados y, cuando proceda, los gastos comprometidos e irrecuperables y los costes acreditados de desplazamiento fallido o reanudación que se deriven directamente de esa causa. ARP Prevención adoptará medidas razonables para reducir dichos costes.\n\nEn caso de fuerza mayor o impedimento ajeno al control de ambas partes, se suspenderán las obligaciones afectadas durante el tiempo imprescindible. Cada parte asumirá sus propios costes derivados del impedimento y el cliente abonará las prestaciones ya ejecutadas y los gastos de terceros que hubiera autorizado y sean irrecuperables.'],
+  ['Entrega, observaciones y cierre del encargo', 'La documentación se entregará al interlocutor designado, en el formato acordado y con identificación de su fecha, revisión y estado. El cliente trasladará sus observaciones de forma consolidada dentro del plazo de revisión indicado en la oferta o, en su defecto, dentro de un plazo razonable atendiendo al volumen y complejidad de la entrega. Los borradores y documentos sujetos a revisión solo podrán utilizarse para ese fin. La recepción de la documentación o el pago de la factura acreditan, respectivamente, la entrega o el pago, y dejan a salvo las reclamaciones por defectos u omisiones imputables a ARP Prevención.'],
+  ['Finalidad, vigencia técnica y uso de la documentación', 'Los informes, cálculos, planos y certificados se emitirán para el objeto, emplazamiento, configuración, hipótesis y condiciones identificados en cada documento. El cliente podrá reproducirlos y entregarlos a promotores, contratistas, administraciones y demás intervinientes cuando sea necesario para la finalidad contratada, conservando su integridad, autoría y revisión. Cualquier cambio que pueda afectar a las conclusiones requerirá una revisión técnica antes de aplicar el documento a la situación modificada. El cliente responderá de las consecuencias directamente derivadas de los usos ajenos al encargo o de las modificaciones introducidas sin autorización. ARP Prevención conservará los derechos que le correspondan sobre sus documentos, métodos y plantillas, salvo cesión expresa.'],
+  ['Naturaleza del servicio e independencia técnica', 'ARP Prevención emitirá sus conclusiones conforme al alcance contratado y a la evidencia disponible. Cuando el servicio consista en una inspección o evaluación de conformidad, los honorarios retribuyen el trabajo realizado con independencia de que el resultado sea favorable, desfavorable o quede condicionado a comprobaciones adicionales. La obtención de licencias, autorizaciones o conformidades de terceros queda sujeta a la decisión de la entidad competente. Los informes y certificados reflejarán el alcance y las limitaciones de las comprobaciones efectuadas.'],
+  ['Responsabilidad contractual', 'Cada parte responderá de los daños que le sean legalmente imputables por el incumplimiento de sus obligaciones. En los encargos empresariales o profesionales, y en la medida en que la ley lo permita, la responsabilidad indemnizatoria contractual acumulada de ARP Prevención frente al cliente por daños materiales o patrimoniales quedará limitada al importe total de los honorarios, excluido el IVA, del encargo del que derive la reclamación, incluidas las ampliaciones aprobadas por escrito. El límite se aplicará al conjunto de reclamaciones derivadas de dicho encargo. Quedan fuera de este límite los supuestos de dolo o culpa grave, los daños personales y las responsabilidades que tengan carácter imperativo. El límite opera entre las partes y deja a salvo los derechos de terceros y la obligación de subsanar las deficiencias imputables a ARP Prevención dentro del alcance contratado.'],
+  ['Confidencialidad y protección de datos', 'Ambas partes utilizarán la información confidencial recibida exclusivamente para la preparación y ejecución del encargo y limitarán el acceso a quienes deban intervenir en él y estén sujetos a un deber de confidencialidad. Podrán comunicarla con autorización de la parte titular o cuando exista una obligación legal, judicial, administrativa o derivada del régimen de acreditación aplicable al servicio, limitando la comunicación a la información necesaria. Esta obligación subsistirá tras la finalización del contrato mientras la información conserve su carácter confidencial. Cada parte tratará los datos personales conforme al papel que desempeñe. Si ARP Prevención debe tratar datos personales por cuenta del cliente, las partes formalizarán antes del tratamiento el acuerdo exigido por el artículo 28 del Reglamento General de Protección de Datos.'],
+  ['Desistimiento, resolución y liquidación del encargo', 'El cliente empresarial o profesional podrá desistir del encargo mediante comunicación escrita. En ese caso, abonará las prestaciones efectivamente realizadas hasta la fecha de efectos y los gastos directos previamente autorizados que sean irrecuperables. Ante un incumplimiento esencial subsanable, la parte cumplidora podrá requerir por escrito su corrección en un plazo razonable y resolver el contrato si persiste al vencer dicho plazo. Al finalizar anticipadamente el contrato, las partes liquidarán las prestaciones y los gastos que procedan. ARP Prevención descontará los anticipos ya pagados y devolverá el saldo que, en su caso, resulte a favor del cliente. La documentación parcial se entregará en la medida en que corresponda a trabajos liquidados y pueda facilitarse, indicando expresamente su estado y las comprobaciones pendientes.'],
+  ['Comunicaciones contractuales', 'Las partes utilizarán las direcciones postales o electrónicas indicadas en la oferta o comunicadas posteriormente por escrito. Las aprobaciones de cambios, los requerimientos de pago, las suspensiones y la resolución se comunicarán por un medio que permita acreditar el contenido, la fecha y la recepción.'],
+  ['Condición del cliente y normativa imperativa', 'Estas condiciones se aplican a encargos concertados en el marco de una actividad empresarial o profesional. La condición de consumidor o usuario se determinará conforme al artículo 3 del Real Decreto Legislativo 1/2007 y a las circunstancias del encargo. Cuando concurra dicha condición, se aplicarán sus derechos y garantías imperativos. En los contratos sujetos a la normativa de contratación pública prevalecerán sus disposiciones y los pliegos que rijan el encargo.'],
+  ['Legislación aplicable y competencia territorial', 'El contrato se regirá por la legislación española. Las controversias se someterán a los órganos judiciales competentes conforme a las reglas legales de competencia. Cuando el contrato y el procedimiento admitan la sumisión expresa, las partes podrán designar mediante acuerdo específico y por escrito a los órganos judiciales competentes de la ciudad de Sevilla. Antes de acudir a la vía judicial se cumplirá, cuando resulte legalmente exigible, el requisito de intentar un medio adecuado de solución de controversias.']
+];
+function esProyecto(o) { return !!o && o.tipo === 'proyecto'; }
+
 // ─── AUTH ───────────────────────────────────────────────────────────────────
 
 initAuth({
@@ -162,6 +233,7 @@ initAuth({
     };
     cargarClientes();
     cargarInstalaciones();
+    cargarCatalogo();
     cargarOfertas();
   }
 });
@@ -169,7 +241,7 @@ initAuth({
 // ─── NAVEGACIÓN ─────────────────────────────────────────────────────────────
 
 function handleBack() {
-  if (vistaActual === 'form' || vistaActual === 'detalle') {
+  if (vistaActual === 'form' || vistaActual === 'detalle' || vistaActual === 'catalogo') {
     mostrarLista();
   } else {
     location.href = 'index.html';
@@ -216,17 +288,29 @@ function cargarOfertas() {
   });
 }
 
+var filtroTipo    = null; // null = todos · 'inspeccion' · 'proyecto'
 window.setFiltroEstado = function(estado) { filtroEstado = estado; renderListaOfertas(); };
+window.setFiltroTipo = function(t) { filtroTipo = t; renderListaOfertas(); };
 
 function renderListaOfertas() {
   var ESTADOS = [['borrador','Borrador'], ['enviada','Enviada'], ['aceptada','Aceptada'], ['rechazada','Rechazada']];
+  var TIPOS = [[null, 'Todos los tipos'], ['inspeccion', 'Inspección'], ['proyecto', 'Proyecto']];
   var filtros = '<div class="toolbar" style="margin-bottom:12px;flex-wrap:wrap">' +
     '<button class="filtro-btn' + (filtroEstado === null ? ' active' : '') + '" onclick="setFiltroEstado(null)">Todas</button>' +
     ESTADOS.map(function(e) {
       return '<button class="filtro-btn' + (filtroEstado === e[0] ? ' active' : '') + '" onclick="setFiltroEstado(\'' + e[0] + '\')">' + e[1] + '</button>';
     }).join('') +
+  '</div>' +
+  '<div class="toolbar" style="margin-bottom:12px;flex-wrap:wrap">' +
+    TIPOS.map(function(t) {
+      return '<button class="filtro-btn' + (filtroTipo === t[0] ? ' active' : '') + '" onclick="setFiltroTipo(' + (t[0] ? '\'' + t[0] + '\'' : 'null') + ')">' + t[1] + '</button>';
+    }).join('') +
+    (puedeEditarCatalogo() ? '<button class="filtro-btn" style="margin-left:auto" onclick="mostrarCatalogo()">Catálogo de proyectos</button>' : '') +
   '</div>';
-  var lista = filtroEstado ? ofertasCache.filter(function(o){ return o.estado === filtroEstado; }) : ofertasCache;
+  var lista = ofertasCache.filter(function(o) {
+    return (!filtroEstado || o.estado === filtroEstado) &&
+      (!filtroTipo || (filtroTipo === 'proyecto') === esProyecto(o));
+  });
   if (!lista.length) {
     document.getElementById('content').innerHTML = filtros +
       '<div class="empty-state">' + (ofertasCache.length ? 'No hay ofertas con ese filtro.' : 'No hay ofertas todavía.<br>Pulsa <strong>+ Nueva</strong> para crear la primera.') + '</div>';
@@ -242,9 +326,11 @@ function renderOfertaCard(id, o) {
   return '<div class="oferta-card" onclick="mostrarDetalle(\'' + id + '\')">' +
     '<div class="oferta-num">' + escHtml(o.nOferta || '') + '</div>' +
     '<div class="oferta-cliente">' + escHtml(o.clienteNombre || '') + '</div>' +
-    '<div class="oferta-proyecto">' + escHtml(o.instalacionNombre || o.proyecto || '') + (o.alcances && o.alcances.length ? ' · ' + escHtml(o.alcances.join('/')) : '') + '</div>' +
+    '<div class="oferta-proyecto">' + escHtml(esProyecto(o) ? (o.titulo || '') + (o.proyectos && o.proyectos.length ? ' · ' + o.proyectos.map(function(p){ return p.nombre; }).join(', ') : '')
+      : (o.instalacionNombre || o.proyecto || '') + (o.alcances && o.alcances.length ? ' · ' + o.alcances.join('/') : '')) + '</div>' +
     '<div class="oferta-foot">' +
     '<span class="badge ' + (BADGES[o.estado] || 'badge-borrador') + '">' + (LABELS[o.estado] || o.estado) + '</span>' +
+    (esProyecto(o) ? '<span class="badge badge-proyecto">Proyecto</span>' : '') +
     '<span class="oferta-fecha">' + fecha + '</span>' +
     '</div></div>';
 }
@@ -276,11 +362,15 @@ function filaPartida(p, extra) {
         '<button type="button" class="btn-quitar" title="Quitar" onclick="this.closest(\'tr\').remove();recalc()">&#10005;</button></div>'
       : '<span class="concepto-fijo">' + escHtml(p.concepto) + '</span>') + '</td>' +
     '<td class="td-r"><input class="inp-num inp-cu" type="number" min="0" step="0.01" value="' + (p.costeUnitario || 0) + '" oninput="recalc()"></td>' +
+    // Oferta de proyecto: precio por unidad con nombre («1.400 €/obra»)
+    (formTipo === 'proyecto' ? '<td><input class="inp-unidad" type="text" value="' + escHtml(p.unidad || '') + '" placeholder="obra, instalación…"></td>' : '') +
     '<td class="td-r"><input class="inp-num inp-ud" type="number" min="0" step="1" value="' + (p.unidades || 0) + '" oninput="recalc()"></td>' +
     '<td class="td-r td-sub">' + fmtEur(sub) + '</td></tr>';
 }
+// «1.400,00 €/obra» (oferta de proyecto) o «1.400,00 €»
+function fmtPrecioUd(p) { return fmtEur(p.costeUnitario) + (p.unidad ? '/' + p.unidad : ''); }
 window.anadirConcepto = function() {
-  document.getElementById('tbPartidas').insertAdjacentHTML('beforeend', filaPartida({ concepto: '', costeUnitario: 0, unidades: 0 }, true));
+  document.getElementById('tbPartidas').insertAdjacentHTML('beforeend', filaPartida({ concepto: '', costeUnitario: 0, unidades: formTipo === 'proyecto' ? 1 : 0 }, true));
   var ins = document.querySelectorAll('#tbPartidas .inp-concepto');
   if (ins.length) ins[ins.length - 1].focus();
   recalc();
@@ -348,13 +438,28 @@ function ponerSolicitante(mismo, c) {
   onMismoSolicitante();
 }
 
-function mostrarForm(ofertaId, datos) {
+// Tipo de la oferta del formulario: 'inspeccion' (certificación respecto a norma) o 'proyecto'.
+var formTipo = 'inspeccion';
+
+// Nueva oferta: primero se elige el tipo; al editar, el de la oferta.
+function mostrarForm(ofertaId, datos, tipo) {
   vistaActual = 'form';
   editId = ofertaId || null;
   udPrecargado = null;
   pick = { prop: null, sol: null };
-  document.getElementById('hdrTitle').textContent = ofertaId ? 'Editar oferta' : 'Nueva oferta';
   document.getElementById('btnNueva').style.display = 'none';
+  formTipo = datos ? (esProyecto(datos) ? 'proyecto' : 'inspeccion') : (tipo || '');
+  document.getElementById('hdrTitle').textContent = (ofertaId ? 'Editar oferta' : 'Nueva oferta') + (formTipo === 'proyecto' ? ' de proyecto' : '');
+  if (!formTipo) {
+    document.getElementById('content').innerHTML =
+      '<div class="sec-label">¿Qué tipo de oferta?</div>' +
+      '<div class="tipo-elegir">' +
+        '<button class="tipo-btn" onclick="mostrarForm(null, null, \'inspeccion\')"><b>Inspección</b><span>Certificación respecto a norma (PAA, SAE, FER…). Va ligada a una instalación y al aceptarla se crean las inspecciones.</span></button>' +
+        '<button class="tipo-btn" onclick="mostrarForm(null, null, \'proyecto\')"><b>Proyecto u otros servicios</b><span>Redacción de proyectos, dirección de obra, coordinación de seguridad… Sin instalación ni informe de inspección.</span></button>' +
+      '</div>';
+    return;
+  }
+  if (formTipo === 'proyecto') { mostrarFormProyecto(datos); return; }
 
   var normasChk  = (datos && datos.normas)    ? datos.normas    : [];
   var partidas   = (datos && datos.partidas)  ? datos.partidas  : PARTIDAS.map(function(c) { return { concepto:c, costeUnitario:0, unidades:0 }; });
@@ -426,17 +531,127 @@ function mostrarForm(ofertaId, datos) {
   montarCliente('prop');
   montarCliente('sol');
   if (instSelActual) onCambioInstalacion();
-  if (datos) {
-    // Ofertas guardadas antes de propietario/solicitante: el cliente era a la vez las dos cosas.
-    var propId = datos.propietarioId !== undefined ? datos.propietarioId : datos.clienteId;
-    var propNom = datos.propietarioNombre !== undefined ? datos.propietarioNombre : datos.clienteNombre;
-    if (!pick.prop && propNom) elegirCliente('prop', { id: propId || '', nombre: propNom, cif: (clientePorId(propId) || {}).cif || '' });
-    var solId = datos.solicitanteId !== undefined ? datos.solicitanteId : propId;
-    var solNom = datos.solicitanteNombre !== undefined ? datos.solicitanteNombre : propNom;
-    var mismo = (solId || '') === (propId || '') && normBusqueda(solNom) === normBusqueda(propNom);
-    ponerSolicitante(mismo, mismo ? null : { id: solId || '', nombre: solNom, cif: (clientePorId(solId) || {}).cif || '' });
-  }
+  rellenarClientesOferta(datos);
   recalc();
+}
+
+// Al editar: propietario y solicitante guardados en la oferta (los dos tipos de oferta).
+function rellenarClientesOferta(datos) {
+  if (!datos) return;
+  // Ofertas guardadas antes de propietario/solicitante: el cliente era a la vez las dos cosas.
+  var propId = datos.propietarioId !== undefined ? datos.propietarioId : datos.clienteId;
+  var propNom = datos.propietarioNombre !== undefined ? datos.propietarioNombre : datos.clienteNombre;
+  if (!pick.prop && propNom) elegirCliente('prop', { id: propId || '', nombre: propNom, cif: (clientePorId(propId) || {}).cif || '' });
+  var solId = datos.solicitanteId !== undefined ? datos.solicitanteId : propId;
+  var solNom = datos.solicitanteNombre !== undefined ? datos.solicitanteNombre : propNom;
+  var mismo = (solId || '') === (propId || '') && normBusqueda(solNom) === normBusqueda(propNom);
+  ponerSolicitante(mismo, mismo ? null : { id: solId || '', nombre: solNom, cif: (clientePorId(solId) || {}).cif || '' });
+}
+
+// ─── FORMULARIO: OFERTA DE PROYECTO ────────────────────────────────────────
+
+function htmlProyectoItem(p) {
+  return '<div class="proy-item">' +
+    '<div class="proy-cab"><input type="text" class="inp-proy-nombre" value="' + escHtml(p.nombre || '') + '" placeholder="Nombre del proyecto (ej. Vía ferrata «A definir»)">' +
+      '<button type="button" class="btn-quitar" title="Quitar" onclick="this.closest(\'.proy-item\').remove()">&#10005;</button></div>' +
+    '<textarea class="inp-proy-desc" placeholder="Descripción para la memoria económica">' + escHtml(p.descripcion || '') + '</textarea></div>';
+}
+window.anadirProyecto = function(p) {
+  document.getElementById('listaProyectos').insertAdjacentHTML('beforeend', htmlProyectoItem(p || {}));
+};
+// Del catálogo: la partida del presupuesto y, si es un proyecto, también su entrada en la
+// lista de la prestación y en la memoria (con su descripción, editable en esta oferta).
+window.anadirDelCatalogo = function(sel) {
+  var it = catalogoProyectos[parseInt(sel.value, 10)];
+  sel.value = '';
+  if (!it) return;
+  if (it.proyecto) anadirProyecto({ nombre: it.nombre, descripcion: it.descripcion || '' });
+  document.getElementById('tbPartidas').insertAdjacentHTML('beforeend', filaPartida({
+    concepto: (it.proyecto ? 'Proyecto de ejecución de: ' : '') + it.nombre,
+    costeUnitario: it.precio || 0, unidad: it.unidad || '', unidades: 1 }, true));
+  recalc();
+};
+function leerProyectos() {
+  var out = [];
+  document.querySelectorAll('#listaProyectos .proy-item').forEach(function(el) {
+    var p = { nombre: el.querySelector('.inp-proy-nombre').value.trim(), descripcion: el.querySelector('.inp-proy-desc').value.trim() };
+    if (p.nombre || p.descripcion) out.push(p);
+  });
+  return out;
+}
+
+function mostrarFormProyecto(datos) {
+  var d = datos || {};
+  function v(k) { return d[k] !== undefined ? d[k] : PROY_DEF[k]; }
+  function txt(id, k, alto) {
+    return '<textarea id="' + id + '" style="min-height:' + (alto || 90) + 'px">' + escHtml(v(k)) + '</textarea>';
+  }
+  var opcionesCat = catalogoProyectos.map(function(it, i) {
+    return '<option value="' + i + '">' + escHtml(it.nombre) + (it.precio ? ' · ' + fmtPrecioUd({ costeUnitario: it.precio, unidad: it.unidad }) : '') + '</option>';
+  }).join('');
+  document.getElementById('content').innerHTML =
+    '<div class="sec-label">Cliente</div>' +
+    '<div class="form-card" style="overflow:visible">' +
+      htmlCliente('prop', 'Cliente / promotor') +
+      '<div class="form-field"><label class="chk-linea"><input type="checkbox" id="fMismoSol" checked onchange="onMismoSolicitante()"> La oferta va dirigida a este mismo cliente</label>' +
+        '<div class="nota-campo">Si no, elige a quién va dirigida (portada, memoria económica y aceptación).</div></div>' +
+      '<div id="sol-wrap" style="display:none">' + htmlCliente('sol', 'Dirigida a') + '</div>' +
+    '</div>' +
+    '<div class="sec-label">Portada</div>' +
+    '<div class="form-card"><div class="form-field"><label>Título</label>' +
+      '<input type="text" id="fTitulo" value="' + escHtml(v('titulo')) + '"></div></div>' +
+    '<div class="sec-label">Descripción de la prestación</div>' +
+    '<div class="form-card">' +
+      '<div class="form-field"><label>Texto antes de la lista de proyectos</label>' + txt('fDescIntro', 'descripcionIntro', 110) + '</div>' +
+      '<div class="form-field"><label>Proyectos</label><div class="nota-campo" style="margin:0 0 6px">Salen en la lista de la prestación y, con su descripción, en la memoria económica.</div>' +
+        '<div id="listaProyectos"></div>' +
+        '<button type="button" class="btn-sec" style="margin-top:8px" onclick="anadirProyecto()">+ Añadir proyecto</button></div>' +
+      '<div class="form-field"><label>Texto después de la lista</label>' + txt('fDescDetalle', 'descripcionDetalle', 140) + '</div>' +
+    '</div>' +
+    '<div class="sec-label">Presupuesto</div>' +
+    '<div class="form-card"><div class="form-field"><label>Añadir del catálogo</label>' +
+      '<select onchange="anadirDelCatalogo(this)"><option value="">— Elige un proyecto o concepto —</option>' + opcionesCat + '</select>' +
+      '<div class="nota-campo">Añade la partida (y, si es un proyecto, su entrada en la lista y en la memoria). Todo se puede cambiar después en esta oferta.</div></div>' +
+      '<div class="partidas-wrap"><table class="partidas-table proy">' +
+      '<thead><tr><th>Concepto</th><th style="text-align:right">Precio</th><th>Por</th><th style="text-align:right">Uds.</th><th style="text-align:right">Subtotal</th></tr></thead>' +
+      '<tbody id="tbPartidas"></tbody></table></div>' +
+      '<div style="padding:8px 14px"><button type="button" class="btn-sec" onclick="anadirConcepto()">+ Añadir concepto</button></div>' +
+      '<div class="nota-campo" style="padding:0 14px 10px">«Por» es opcional: «obra» sale como «1.400,00 €/obra». En el PDF solo salen las partidas con importe.</div></div>' +
+    '<div class="form-card">' +
+      '<div class="form-field"><label>Descuento (€)</label>' +
+        '<input type="number" id="fDescuento" min="0" step="0.01" value="' + (d.descuento || 0) + '" oninput="recalc()"></div>' +
+      '<div id="totBlock"></div>' +
+    '</div>' +
+    '<div class="sec-label">Limitaciones de la prestación</div>' +
+    '<div class="form-card"><div class="form-field">' + txt('fLimitaciones', 'limitaciones', 110) + '</div></div>' +
+    '<div class="sec-label">Condiciones</div>' +
+    '<div class="form-card">' +
+      '<div class="form-field"><label>Forma de pago</label>' + txt('fFormaPago', 'formaPago', 50) + '</div>' +
+      '<div class="form-field"><label>Validez de la propuesta</label><input type="text" id="fValidez" value="' + escHtml(v('validez')) + '"></div>' +
+      '<div class="form-field"><label>Lugar de la firma</label><input type="text" id="fLugarFirma" value="' + escHtml(v('lugarFirma')) + '"></div>' +
+      '<div class="form-field"><label>Firma</label><input type="text" id="fFirmante" value="' + escHtml(v('firmante')) + '"></div>' +
+    '</div>' +
+    '<button class="btn-primary" onclick="guardarOferta()">Guardar oferta</button>';
+
+  (d.proyectos || []).forEach(function(p) { anadirProyecto(p); });
+  document.getElementById('tbPartidas').innerHTML = (d.partidas || []).map(function(p) { return filaPartida(p, true); }).join('');
+  montarCliente('prop');
+  montarCliente('sol');
+  rellenarClientesOferta(datos);
+  recalc();
+}
+
+// Datos propios de la oferta de proyecto, leídos del formulario (null si falta algo).
+function leerFormProyecto() {
+  function val(id) { return ((document.getElementById(id) || {}).value || '').trim(); }
+  var r = {
+    tipo: 'proyecto', titulo: val('fTitulo'), proyectos: leerProyectos(),
+    descripcionIntro: val('fDescIntro'), descripcionDetalle: val('fDescDetalle'), limitaciones: val('fLimitaciones'),
+    formaPago: val('fFormaPago'), validez: val('fValidez'), lugarFirma: val('fLugarFirma'), firmante: val('fFirmante')
+  };
+  if (!r.titulo) { showToast('Falta el título de la portada'); return null; }
+  if (r.proyectos.some(function(p) { return !p.nombre; })) { showToast('Falta el nombre de un proyecto'); return null; }
+  return r;
 }
 
 // Buscador de instalación (nombre, municipio, código y alias), con el buscador común de utils.js.
@@ -572,6 +787,8 @@ function leerPartidas() {
       costeUnitario: parseFloat(tr.querySelector('.inp-cu').value) || 0,
       unidades: parseFloat(tr.querySelector('.inp-ud').value) || 0
     };
+    var u = tr.querySelector('.inp-unidad');
+    if (u) p.unidad = u.value.trim();
     if (extra) p.extra = true;
     out.push(p);
   });
@@ -617,8 +834,12 @@ function resolverClienteElegido(k) {
 }
 
 function guardarOferta() {
-  var instSel = (document.getElementById('fInstalacion') || {}).value || '';
-  if (!instSel) { showToast('Busca y elige una instalación de la lista, o crea una nueva'); return; }
+  // Oferta de proyecto: sin instalación ni normas (normas y alcances quedan vacíos), con sus textos.
+  var P = formTipo === 'proyecto';
+  var datosProy = P ? leerFormProyecto() : null;
+  if (P && !datosProy) return;
+  var instSel = P ? '' : ((document.getElementById('fInstalacion') || {}).value || '');
+  if (!P && !instSel) { showToast('Busca y elige una instalación de la lista, o crea una nueva'); return; }
 
   var normas = [];
   NORMAS.forEach(function(n, i) {
@@ -644,8 +865,8 @@ function guardarOferta() {
   }
 
   var mismo = document.getElementById('fMismoSol').checked;
-  if (!pick.prop) { showToast('Elige el propietario (o créalo desde el buscador)'); return; }
-  if (!mismo && !pick.sol) { showToast('Elige el solicitante, o marca que es el propietario'); return; }
+  if (!pick.prop) { showToast(P ? 'Elige el cliente (o créalo desde el buscador)' : 'Elige el propietario (o créalo desde el buscador)'); return; }
+  if (!mismo && !pick.sol) { showToast(P ? 'Elige a quién va dirigida, o marca que es el mismo cliente' : 'Elige el solicitante, o marca que es el propietario'); return; }
 
   var partidas = leerPartidas().filter(function(p) { return !p.extra || p.concepto || p.costeUnitario || p.unidades; });
   if (partidas.some(function(p) { return p.extra && !p.concepto; })) { showToast('Falta el texto de un concepto añadido'); return; }
@@ -690,6 +911,7 @@ function guardarOferta() {
       normas: normas, normaOtras: normaOtras, partidas: partidas, descuento: desc, exclusiones: exclusiones,
       totalSinIVA: total, totalTrasDescuento: trasDes, ivaImporte: iva, totalConIVA: trasDes + iva
     };
+    if (datosProy) Object.assign(datosComunes, datosProy);
     if (editId) {
       return db.collection('ofertas').doc(editId).update(Object.assign({}, datosComunes, {
         ultimaModificacion: firebase.firestore.FieldValue.serverTimestamp()
@@ -762,7 +984,7 @@ function renderDetalle(id, o) {
   var filas = (o.partidas || []).map(function(p) {
     var sub = (p.costeUnitario || 0) * (p.unidades || 0);
     return '<tr><td style="font-size:11px">' + escHtml(p.concepto) + '</td>' +
-      '<td class="td-r">' + fmtEur(p.costeUnitario) + '</td>' +
+      '<td class="td-r">' + fmtPrecioUd(p) + '</td>' +
       '<td class="td-r">' + (p.unidades || 0) + '</td>' +
       '<td class="td-r">' + fmtEur(sub) + '</td></tr>';
   }).join('');
@@ -832,8 +1054,12 @@ function renderDetalle(id, o) {
       '<div><div class="det-label">' + (o.propietarioNombre !== undefined && o.propietarioNombre !== o.solicitanteNombre ? 'Solicitante (destinatario)' : 'Cliente') + '</div><div class="det-val">' + escHtml(o.solicitanteNombre || o.clienteNombre) + '</div></div>' +
       (o.propietarioNombre !== undefined && o.propietarioNombre !== o.solicitanteNombre
         ? '<div><div class="det-label">Propietario</div><div class="det-val">' + escHtml(o.propietarioNombre) + '</div></div>' : '') +
-      '<div><div class="det-label">Instalación</div><div class="det-val">' + escHtml(o.instalacionNombre || o.proyecto || '') + (o.alcances && o.alcances.length ? ' · ' + escHtml(o.alcances.join('/')) : '') + '</div></div>' +
-      '<div><div class="det-label">Normas aplicables</div><div class="det-val" style="font-size:12px">' + escHtml(normasTxt) + '</div></div>' +
+      (esProyecto(o)
+        ? '<div><div class="det-label">Tipo</div><div class="det-val"><span class="badge badge-proyecto">Proyecto</span></div></div>' +
+          '<div><div class="det-label">Título</div><div class="det-val">' + escHtml(o.titulo || '') + '</div></div>' +
+          '<div><div class="det-label">Proyectos</div><div class="det-val" style="font-size:13px">' + ((o.proyectos || []).map(function(p) { return escHtml(p.nombre); }).join('<br>') || '—') + '</div></div>'
+        : '<div><div class="det-label">Instalación</div><div class="det-val">' + escHtml(o.instalacionNombre || o.proyecto || '') + (o.alcances && o.alcances.length ? ' · ' + escHtml(o.alcances.join('/')) : '') + '</div></div>' +
+          '<div><div class="det-label">Normas aplicables</div><div class="det-val" style="font-size:12px">' + escHtml(normasTxt) + '</div></div>') +
       '<div><div class="det-label">Fecha creación</div><div class="det-val">' + fecha + ' · ' + escHtml(o.creadoPorNombre || o.creadoPor || '') + '</div></div>' +
     '</div>' +
     crearInspHtml +
@@ -850,6 +1076,9 @@ function renderDetalle(id, o) {
       '<div class="tot-row tot-iva"><span>TOTAL (con IVA)</span><span>' + fmtEur(conIva) + '</span></div>' +
     '</div>' +
     (o.exclusiones ? '<div class="sec-label">Exclusiones</div><div class="form-card"><div class="form-field" style="white-space:pre-wrap;font-size:13px">' + escHtml(o.exclusiones) + '</div></div>' : '') +
+    (esProyecto(o) ? '<div class="sec-label">Condiciones</div><div class="form-card"><div class="form-field" style="font-size:13px">' +
+      '<b>Forma de pago:</b> ' + escHtml(o.formaPago || '') + '<br><b>Validez:</b> ' + escHtml(o.validez || '') +
+      '<br><b>Firma:</b> ' + escHtml(o.firmante || '') + ' · ' + escHtml(o.lugarFirma || '') + '</div></div>' : '') +
     acciones;
 }
 
@@ -883,6 +1112,49 @@ function nuevaRevision(id) {
   }).catch(function(e) { showToast('Error: ' + e.message); });
 }
 
+// ─── CATÁLOGO DE PROYECTOS (config/catalogoProyectos) ──────────────────────
+// Lo editan admin y director (firestore.rules: config → admin/director); lo usan todos al
+// hacer una oferta de proyecto. Cambiarlo no toca las ofertas ya hechas: cada oferta guarda
+// su propia copia de textos y precios.
+function puedeEditarCatalogo() { return !!usuarioActual && ['admin', 'director'].indexOf(usuarioActual.rol) >= 0; }
+function htmlItemCatalogo(it) {
+  return '<div class="proy-item cat-item">' +
+    '<div class="proy-cab"><input type="text" class="cat-nombre" value="' + escHtml(it.nombre || '') + '" placeholder="Nombre">' +
+      '<button type="button" class="btn-quitar" title="Quitar" onclick="this.closest(\'.cat-item\').remove()">&#10005;</button></div>' +
+    '<div class="proy-cab"><input class="inp-num cat-precio" type="number" min="0" step="0.01" value="' + (it.precio || 0) + '"> € ' +
+      '<input class="inp-unidad cat-unidad" type="text" value="' + escHtml(it.unidad || '') + '" placeholder="por (obra…)">' +
+      '<label class="chk-inline" style="margin-left:auto"><input type="checkbox" class="cat-proy"' + (it.proyecto ? ' checked' : '') + '> Es un proyecto</label></div>' +
+    '<textarea class="cat-desc" placeholder="Descripción para la memoria (solo proyectos)">' + escHtml(it.descripcion || '') + '</textarea></div>';
+}
+window.mostrarCatalogo = function() {
+  vistaActual = 'catalogo';
+  document.getElementById('hdrTitle').textContent = 'Catálogo de proyectos';
+  document.getElementById('btnNueva').style.display = 'none';
+  cargarCatalogo().then(function() {
+    document.getElementById('content').innerHTML =
+      '<div class="nota-campo" style="margin-bottom:10px">Proyectos y conceptos que se añaden con un clic a una oferta de proyecto. «Es un proyecto»: sale también en la lista de la prestación y, con su descripción, en la memoria. Cambiar el catálogo no cambia las ofertas ya hechas.</div>' +
+      '<div class="form-card" id="catLista">' + catalogoProyectos.map(htmlItemCatalogo).join('') + '</div>' +
+      '<button type="button" class="btn-sec" style="width:100%" onclick="document.getElementById(\'catLista\').insertAdjacentHTML(\'beforeend\', htmlItemCatalogo({}))">+ Añadir</button>' +
+      '<button class="btn-primary" onclick="guardarCatalogo()">Guardar catálogo</button>';
+  });
+};
+window.guardarCatalogo = function() {
+  var items = [];
+  document.querySelectorAll('#catLista .cat-item').forEach(function(el) {
+    var it = { nombre: el.querySelector('.cat-nombre').value.trim(), precio: parseFloat(el.querySelector('.cat-precio').value) || 0,
+      unidad: el.querySelector('.cat-unidad').value.trim(), proyecto: el.querySelector('.cat-proy').checked,
+      descripcion: el.querySelector('.cat-desc').value.trim() };
+    if (it.nombre) items.push(it);
+  });
+  db.collection('config').doc('catalogoProyectos').set({
+    items: items, actualizadoPor: usuarioActual.email, actualizado: firebase.firestore.FieldValue.serverTimestamp()
+  }).then(function() {
+    catalogoProyectos = items;
+    showToast('Catálogo guardado');
+    mostrarLista();
+  }).catch(function(e) { showToast('Error: ' + e.message); });
+};
+
 // ─── PDF ────────────────────────────────────────────────────────────────────
 
 function generarPDF(id) {
@@ -892,19 +1164,27 @@ function generarPDF(id) {
     db.collection('config').doc('listaDocumentos').get().catch(function() { return null; })
   ]).then(function(r) {
     if (!r[0].exists) return;
-    var fmt = formatoOferta(r[2] && r[2].exists ? r[2].data() : null);
+    var o = r[0].data(), lista = r[2] && r[2].exists ? r[2].data() : null;
+    // Oferta de proyecto: su formato no está (todavía) en la lista de documentos ENAC; si algún
+    // día se añade una fila con vinculo.tipo 'ofertaProyecto', se usa su revisión. Si no, Rev. 0.
+    var fmt = esProyecto(o) ? (formatoOferta(lista, 'ofertaProyecto') || { rev: 0, fecha: '' }) : formatoOferta(lista);
     if (!fmt) { alert('No se encuentra la revisión del formato de oferta en la lista de documentos (fila vinculada a la oferta de la app).'); return; }
-    buildPDF(r[0].data(), r[1] && r[1].exists ? r[1].data() : {}, fmt);
+    // Textos de partida sin rellenar ([MUNICIPIO]…)
+    if (esProyecto(o)) {
+      var pend = JSON.stringify([o.titulo, o.descripcionIntro, o.descripcionDetalle, o.limitaciones, o.proyectos]).match(/\[[A-ZÁÉÍÓÚÑ ]{3,}\]/g);
+      if (pend && !confirm('La oferta todavía tiene texto por rellenar: ' + pend.join(', ') + '.\n\n¿Generar el PDF igualmente?')) return;
+    }
+    buildPDF(o, r[1] && r[1].exists ? r[1].data() : {}, fmt);
   }).catch(function(e) { showToast('Error: ' + e.message); });
 }
 
 // Revisión y fecha del FORMATO de oferta (no de cada oferta): la fila de la lista de documentos
 // ENAC vinculada a la oferta de la app (vinculo.tipo 'oferta'). La revisión de cada oferta
 // concreta va en su número (…/Rev.N), y su fecha es la de la oferta.
-function formatoOferta(lista) {
+function formatoOferta(lista, tipoVinculo) {
   var fila = null;
   ((lista && lista.secciones) || []).forEach(function(s) {
-    (s.filas || []).forEach(function(f) { if (f.vinculo && f.vinculo.tipo === 'oferta') fila = f; });
+    (s.filas || []).forEach(function(f) { if (f.vinculo && f.vinculo.tipo === (tipoVinculo || 'oferta')) fila = f; });
   });
   if (!fila) return null;
   var revs = fila.revs || [], u = -1;
@@ -934,9 +1214,12 @@ function buildPDF(o, emp, fmt, nPags) {
   var NPAGS   = nPags || 8;
 
   var LIGHT   = [249, 247, 243];
+  var P       = esProyecto(o);   // oferta de proyecto: sus propias páginas 2–5 y textos
   var fechaOf    = fechaDeOferta(o);
   var mesStr     = fechaOf.toLocaleString('es-ES', { month:'long' });
-  var lugarFecha = 'Dos Hermanas, a ' + fechaOf.getDate() + ' de ' + mesStr + ' de ' + fechaOf.getFullYear();
+  var lugarFecha = P
+    ? (o.lugarFirma || PROY_DEF.lugarFirma) + ', a ' + fechaOf.toLocaleString('es-ES', { weekday:'long' }) + ' ' + fechaOf.getDate() + ' de ' + mesStr + ' de ' + fechaOf.getFullYear()
+    : 'Dos Hermanas, a ' + fechaOf.getDate() + ' de ' + mesStr + ' de ' + fechaOf.getFullYear();
   var nOferta    = o.nOferta || '';
   var clienteNom = o.solicitanteNombre || o.clienteNombre || '';          // destinatario
   var propNom    = o.propietarioNombre || o.clienteNombre || clienteNom;  // dueño de las instalaciones
@@ -985,10 +1268,10 @@ function buildPDF(o, emp, fmt, nPags) {
     doc.line(W - MR - 32, 15, W - MR - 32, 37);
     logo(ML + 3, 17.5, 22);
     sf('bold', 10, DARK); doc.text('OFERTA ECONÓMICA', ML + 28 + (CW - 60) / 2, 23, { align:'center' });
-    sf('bold',  8, DARK); doc.text('CERTIFICACIÓN RESPECTO A NORMA', ML + 28 + (CW - 60) / 2, 31, { align:'center' });
+    sf('bold',  8, DARK); doc.text(P ? 'REDACCIÓN DE PROYECTOS' : 'CERTIFICACIÓN RESPECTO A NORMA', ML + 28 + (CW - 60) / 2, 31, { align:'center' });
     sf('normal', 7, DARK);
     doc.text('Rev. ' + fmt.rev,     W - MR - 16, 21, { align:'center' });
-    doc.text('Fecha: ' + fmt.fecha, W - MR - 16, 27, { align:'center' });
+    if (fmt.fecha) doc.text('Fecha: ' + fmt.fecha, W - MR - 16, 27, { align:'center' });
     doc.text('Pág. ' + pag + ' / ' + NPAGS, W - MR - 16, 33, { align:'center' });
     return 44;
   }
@@ -1027,13 +1310,48 @@ function buildPDF(o, emp, fmt, nPags) {
     });
     return y;
   }
+  // Párrafo justificado que empieza con un título en negrita en la misma línea
+  // («1. Objeto y alcance del encargo. ARP Prevención prestará…»). Párrafos separados por \n\n.
+  function parrafoTitulado(titulo, texto, x, y, maxW, lh, size) {
+    function ancho(t) { sf(t.b ? 'bold' : 'normal', size, DARK); return doc.getTextWidth(t.w); }
+    String(texto || '').split('\n\n').forEach(function(para, pi) {
+      var toks = [];
+      if (pi === 0) String(titulo || '').split(/\s+/).filter(Boolean).forEach(function(w) { toks.push({ w: w, b: true }); });
+      para.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean).forEach(function(w) { toks.push({ w: w, b: false }); });
+      sf('normal', size, DARK);
+      var sp = doc.getTextWidth(' '), lineas = [], cur = [], curW = 0;
+      toks.forEach(function(t) {
+        var tw = ancho(t), add = cur.length ? sp + tw : tw;
+        if (cur.length && curW + add > maxW) { lineas.push({ t: cur, w: curW }); cur = [t]; curW = tw; }
+        else { cur.push(t); curW += add; }
+      });
+      if (cur.length) lineas.push({ t: cur, w: curW });
+      lineas.forEach(function(ln, li) {
+        if (y > H - 28) { footer(); doc.addPage(); y = pageHeader(); }
+        var ultima = li === lineas.length - 1;
+        var gap = (!ultima && ln.t.length > 1) ? sp + (maxW - ln.w) / (ln.t.length - 1) : sp;
+        var cx = x;
+        ln.t.forEach(function(t) { var tw = ancho(t); doc.text(t.w, cx, y); cx += tw + gap; });
+        y += lh;
+      });
+      if (pi < String(texto).split('\n\n').length - 1) y += lh * 0.5;
+    });
+    return y;
+  }
+  // Título de sección (negrita) y salto de página si no cabe nada debajo
+  function subtitulo(t, y, conLinea) {
+    if (y > H - 50) { footer(); doc.addPage(); y = pageHeader(); }
+    sf('bold', 9, DARK); doc.text(t, ML, y);
+    if (conLinea) { doc.setLineWidth(0.3); doc.setDrawColor.apply(doc, DARK); doc.line(ML, y + 1.5, ML + doc.getTextWidth(t), y + 1.5); }
+    return y + 6;
+  }
 
   // ── PAG 1: PORTADA ──────────────────────────────────────────────────────
   logo(W / 2 - 25, 30, 50);
 
   // Fuente antes de partir el título: si no, se parte con el tamaño anterior y se sale de la página
   sf('bold', 17, DARK);
-  var tlines = doc.splitTextToSize('OFERTA ECONÓMICA PARA LA CERTIFICACIÓN RESPECTO A NORMATIVA EUROPEA.', CW - 20);
+  var tlines = doc.splitTextToSize(P ? (o.titulo || PROY_DEF.titulo) : 'OFERTA ECONÓMICA PARA LA CERTIFICACIÓN RESPECTO A NORMATIVA EUROPEA.', CW - 20);
   var ty = H * 0.33;
   tlines.forEach(function(line) {
     doc.text(line, W / 2, ty, { align:'center' });
@@ -1057,9 +1375,63 @@ function buildPDF(o, emp, fmt, nPags) {
 
   footer();
 
+  var y;
+  if (P) {
+  // ── PROYECTO · PROPUESTA TÉCNICA ────────────────────────────────────────
+  doc.addPage();
+  y = pageHeader();
+  sf('bold', 12, GOLD); doc.text('PROPUESTA TÉCNICA', W / 2, y, { align:'center' }); y += 2;
+  hline(y, ML, W - MR, GOLD, 0.3); y += 7;
+
+  y = subtitulo('Antecedentes', y);
+  sf('normal', 8, DARK);
+  y = justifiedText(PROY_ANTECEDENTES, ML, y, CW, 5) + 5;
+
+  y = subtitulo('Descripción de la prestación', y);
+  sf('normal', 8, DARK);
+  y = justifiedText('La prestación de ARP incluye los siguientes conceptos:', ML, y, CW, 5) + 3;
+  if (o.descripcionIntro) y = justifiedText(o.descripcionIntro, ML, y, CW, 5) + 3;
+  var nombresProy = (o.proyectos || []).map(function(p) { return p.nombre; }).filter(Boolean);
+  if (nombresProy.length) { sf('bold', 8, DARK); y = bullet(nombresProy, ML + 4, y, CW - 4, 5) + 3; }
+  sf('normal', 8, DARK);
+  if (o.descripcionDetalle) y = justifiedText(o.descripcionDetalle, ML, y, CW, 5) + 6;
+
+  if (o.limitaciones) {
+    // Bloque entero en la página siguiente si no cabe (que no queden dos líneas sueltas)
+    sf('normal', 8, DARK);
+    var altoLim = 22 + o.limitaciones.split('\n\n').reduce(function(s, pa) { return s + doc.splitTextToSize(pa.replace(/\s+/g, ' ').trim(), CW).length * 5 + 5; }, 0);
+    if (y + altoLim > H - 28) { footer(); doc.addPage(); y = pageHeader(); }
+    y = subtitulo('Limitaciones de la prestación', y);
+    sf('normal', 8, DARK);
+    y = justifiedText('La prestación de ARP excluye los siguientes conceptos:', ML, y, CW, 5) + 3;
+    y = justifiedText(o.limitaciones, ML, y, CW, 5);
+  }
+  footer();
+
+  // ── PROYECTO · MEMORIA ECONÓMICA ────────────────────────────────────────
+  doc.addPage();
+  y = pageHeader();
+  sf('bold', 12, GOLD); doc.text('MEMORIA ECONÓMICA DE PROYECTO', W / 2, y, { align:'center' }); y += 3;
+  hline(y, ML, W - MR, GOLD, 0.4); y += 8;
+  sf('bold', 9, DARK); doc.text('A la atención de:', ML, y); y += 5;
+  sf('normal', 9, DARK); doc.text(clienteNom, ML, y); y += 9;
+  var conDesc = (o.proyectos || []).filter(function(p) { return p.nombre; });
+  if (conDesc.length) {
+    sf('bold', 9, DARK); doc.text('Proyectos:', ML, y); y += 6;
+    conDesc.forEach(function(p) { y = parrafoTitulado(p.nombre + ':', p.descripcion, ML, y, CW, 5, 8) + 3; });
+    y += 4;
+  }
+
+  // Presupuesto, notas y firma juntos: si no caben debajo de la memoria, en página nueva
+  var nFilas = (o.partidas || []).filter(function(p) { return (p.costeUnitario || 0) * (p.unidades || 0) > 0; }).length;
+  var altoPres = 10 + 10 + nFilas * 11 + ((o.descuento || 0) > 0 ? 4 : 3) * 9 + 75;
+  if (y + altoPres > H - 28) { footer(); doc.addPage(); y = pageHeader(); }
+  sf('bold', 9, GOLD); doc.text('Presupuesto de redacción de proyectos:', ML, y); y += 4;
+  } else {
+
   // ── PAG 2: PROPUESTA TÉCNICA ────────────────────────────────────────────
   doc.addPage();
-  var y = pageHeader();
+  y = pageHeader();
 
   sf('bold', 12, GOLD); doc.text('PROPUESTA TÉCNICA', W / 2, y, { align:'center' }); y += 2;
   hline(y, ML, W - MR, GOLD, 0.3); y += 7;
@@ -1196,6 +1568,7 @@ function buildPDF(o, emp, fmt, nPags) {
   sf('normal', 9, DARK);
   var plines = doc.splitTextToSize('Inspección Técnica de la Instalación, ' + proyecto, CW);
   doc.text(plines, ML, y); y += plines.length * 5 + 8;
+  } // fin páginas propias de la oferta de inspección; la tabla del presupuesto es común
 
   var total   = o.totalSinIVA        || 0;
   var desc    = o.descuento          || 0;
@@ -1204,7 +1577,7 @@ function buildPDF(o, emp, fmt, nPags) {
   var conIva  = o.totalConIVA        || 0;
 
   var presBody = (o.partidas || []).filter(function(p) { return (p.costeUnitario || 0) * (p.unidades || 0) > 0; }).map(function(p) {
-    return [p.concepto, fmtEur(p.costeUnitario), String(p.unidades || 0), fmtEur((p.costeUnitario || 0) * (p.unidades || 0))];
+    return [p.concepto, fmtPrecioUd(p), String(p.unidades || 0), fmtEur((p.costeUnitario || 0) * (p.unidades || 0))];
   });
   var presFooter = [
     [{ content:'TOTAL (sin IVA)', colSpan:3, styles:{ halign:'right', fontStyle:'bold' } }, { content:fmtEur(total), styles:{ halign:'right', fontStyle:'bold' } }]
@@ -1228,8 +1601,8 @@ function buildPDF(o, emp, fmt, nPags) {
     footStyles: { fillColor: LIGHT, textColor: DARK, fontStyle: 'normal' },
     alternateRowStyles: { fillColor: LIGHT },
     columnStyles: {
-      0: { cellWidth: 90 },
-      1: { cellWidth: 30, halign: 'right' },
+      0: { cellWidth: P ? 84 : 90 },
+      1: { cellWidth: P ? 36 : 30, halign: 'right' },
       2: { cellWidth: 25, halign: 'center' },
       3: { cellWidth: 25, halign: 'right' }
     }
@@ -1237,11 +1610,20 @@ function buildPDF(o, emp, fmt, nPags) {
   y = doc.lastAutoTable.finalY + 8;
 
   sf('italic', 8, MUTED);
+  if (P) {
+    if (y > H - 70) { footer(); doc.addPage(); y = pageHeader(); sf('italic', 8, MUTED); }
+    y = justifiedText('Nota: propuesta con certificado de actuación profesional, pero sin impuestos incluidos que no sean el IVA o incluidos en la presente oferta.', ML, y, CW, 4.5) + 2;
+    y = justifiedText('Propuesta válida durante ' + (o.validez || PROY_DEF.validez) + '. La obtención de licencias y su trámite será responsabilidad del cliente.', ML, y, CW, 4.5);
+    y = justifiedText('En caso de requerirse visado colegial se abonará de manera extraordinaria únicamente el coste del visado pedido por el colegio profesional.', ML, y, CW, 4.5) + 8;
+    sf('normal', 9, DARK); doc.text(lugarFecha, W - MR, y, { align:'right' }); y += 14;
+    sf('bold', 9, DARK); doc.text(o.firmante || PROY_DEF.firmante, W - MR, y, { align:'right' });
+  } else {
   doc.text('Nota: propuesta sin tasas ni impuestos incluidos que no sean el IVA.', ML, y); y += 5;
   doc.text('Validez de la oferta: 1 mes', ML, y); y += 12;
   sf('normal', 9, DARK); doc.text(lugarFecha, W - MR, y, { align:'right' }); y += 14;
   sf('bold', 9, DARK); doc.text('Jose Manuel Moreno Vélez', W - MR, y, { align:'right' }); y += 5;
   sf('normal', 9, DARK); doc.text('Director Técnico', W - MR, y, { align:'right' });
+  }
 
   footer();
 
@@ -1271,6 +1653,10 @@ function buildPDF(o, emp, fmt, nPags) {
   ];
 
   sf('normal', 7.5, DARK);
+  if (P) {
+    // Anexo del modelo de proyectos: cláusulas con título en negrita
+    CONDS_PROYECTO.forEach(function(c, i) { y = parrafoTitulado((i + 1) + '. ' + c[0] + '.', c[1], ML, y, CW, 3.7, 7.5) + 1.5; });
+  } else
   CONDS.forEach(function(c, i) {
     var nw    = doc.getTextWidth((i + 1) + '.  ');
     var lines = doc.splitTextToSize(c, CW - nw - 2);
@@ -1321,7 +1707,12 @@ function buildPDF(o, emp, fmt, nPags) {
   sf('bold', 9, DARK); doc.text('Derechos del interesado', ML, y); y += 6;
   sf('normal', 8, DARK);
   y = justifiedText('Podrá ejercer los derechos de acceso, rectificación, supresión, limitación del tratamiento, portabilidad y oposición, así como la revocación del consentimiento prestado, dirigiendo su solicitud a la dirección indicada anteriormente o al correo electrónico: ' + EMAIL, ML, y, CW, 5) + 5;
-  justifiedText('Asimismo, podrá presentar reclamación ante la Agencia Española de Protección de Datos si considera que el tratamiento no se ajusta a la normativa vigente.', ML, y, CW, 5);
+  y = justifiedText('Asimismo, podrá presentar reclamación ante la Agencia Española de Protección de Datos si considera que el tratamiento no se ajusta a la normativa vigente.', ML, y, CW, 5) + 5;
+  if (P) {
+    sf('bold', 9, DARK); doc.text('Tratamiento por cuenta del cliente', ML, y); y += 6;
+    sf('normal', 8, DARK);
+    justifiedText('Cuando la ejecución del encargo requiera que ARP Prevención trate datos personales por cuenta del cliente y siguiendo sus instrucciones, ambas partes formalizarán, antes de iniciar ese tratamiento, el acuerdo de encargo previsto en el artículo 28 del RGPD.', ML, y, CW, 5);
+  }
 
   footer();
 
@@ -1334,13 +1725,20 @@ function buildPDF(o, emp, fmt, nPags) {
 
   sf('bold', 9, DARK); doc.text('Forma de pago:', ML, y); y += 7;
   sf('normal', 9, DARK);
+  if (P) {
+    String(o.formaPago || PROY_DEF.formaPago).split(/\r?\n/).filter(function(l) { return l.trim(); }).forEach(function(l) {
+      var ls = doc.splitTextToSize(l.trim(), CW); doc.text(ls, ML, y); y += ls.length * 5 + 1;
+    });
+  } else {
   doc.text('50% a la aceptación del presupuesto.', ML, y); y += 6;
   doc.text('50% al recibir el informe de la compañía.', ML, y); y += 6;
+  }
   doc.text('Pago por transferencia bancaria a la cuenta de la Caja de Ingenieros:', ML, y); y += 7;
   sf('bold', 9, DARK); doc.text('3025-0011-78-1400009338', ML, y); y += 6;
   sf('normal', 9, DARK); doc.text('o por talón nominativo a nombre de Adell Riesgos y Prevención, S.L.', ML, y); y += 10;
   sf('italic', 8, MUTED);
-  doc.text('Nota: no se entregará ningún certificado sin que la factura haya sido abonada en su totalidad.', ML, y); y += 12;
+  if (!P) { doc.text('Nota: no se entregará ningún certificado sin que la factura haya sido abonada en su totalidad.', ML, y); }
+  y += 12;
 
   sf('normal', 9, DARK);
   y = justifiedText('He leído los términos del Contrato, establecido en la presente oferta nº ' + nOferta + ' y los acepto por cuenta de ' + clienteNom + ' y manifiesto tener poderes suficientes para aceptarlos en su nombre.', ML, y, CW, 5) + 14;
