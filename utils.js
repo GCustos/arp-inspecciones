@@ -286,7 +286,7 @@ function clienteQueCoincide(lista, nombre, cif) {
  *            coincidía solo por nombre: se trata como cliente nuevo.
  * Promise<{id, nombre, cif} | null>. Lo usan ofertas.html y nueva-inspeccion.html.
  */
-function resolverCliente(db, lista, nombre, cif, crear) {
+function resolverCliente(db, lista, nombre, cif, crear, ficha) {
   nombre = String(nombre || '').trim(); cif = String(cif || '').trim().toUpperCase();
   if (!nombre || nombre === '__PENDIENTE__') return Promise.resolve(null);
   var ya = clienteQueCoincide(lista, nombre, cif);
@@ -300,13 +300,101 @@ function resolverCliente(db, lista, nombre, cif, crear) {
     if (porCif) return Promise.resolve(null);
   }
   if (!crear) return Promise.resolve(null);
-  return db.collection('clientes').add({
-    nombre: nombre, cif: cif, activo: true, contactos: [], creadoEn: firebase.firestore.FieldValue.serverTimestamp()
-  }).then(function(ref) {
-    var nuevo = { id: ref.id, nombre: nombre, cif: cif, activo: true };
+  return crearClienteConFicha(db, Object.assign({}, ficha || {}, { nombre: nombre, cif: cif })).then(function(nuevo) {
     lista.push(nuevo);
     return nuevo;
   });
+}
+
+/**
+ * Ficha de cliente: datos fiscales (los que pide la aceptación de una oferta) y, al crear,
+ * un primer contacto. Fuente única de qué campos tiene un cliente: la usan el alta desde
+ * ofertas.html y «Nuevo cliente / Editar datos» de admin-clientes.html.
+ */
+var CAMPOS_FICHA_CLIENTE = [
+  { k: 'nombre', label: 'Razón social *', ph: 'Empresa, S.L.' },
+  { k: 'cif', label: 'CIF', ph: 'B12345678', mayus: true },
+  { k: 'direccion', label: 'Dirección fiscal', ph: 'Calle, número, piso…' },
+  { k: 'cp', label: 'CP', ph: '00000', corto: true },
+  { k: 'localidad', label: 'Localidad', corto: true },
+  { k: 'provincia', label: 'Provincia', corto: true }
+];
+var CAMPOS_CONTACTO_NUEVO = [
+  { k: 'nombre', label: 'Nombre' }, { k: 'telefono', label: 'Teléfono', tipo: 'tel' },
+  { k: 'email', label: 'Email', tipo: 'email' }, { k: 'rol', label: 'Rol', lista: true }
+];
+var ROLES_CONTACTO = ['Propietario', 'Director técnico', 'Responsable de instalaciones', 'Contacto administrativo', 'Contacto general'];
+
+/**
+ * Modal con la ficha del cliente. opts: {titulo, datos, conContacto, activo (bool: muestra el
+ * interruptor «Cliente activo»)}. Promise<datos | null si cancela>; con conContacto, datos.contacto
+ * = {nombre, telefono, email, rol} o null si se deja vacío.
+ */
+function modalFichaCliente(opts) {
+  opts = opts || {};
+  var d = opts.datos || {};
+  var est = 'width:100%;padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;font-family:inherit;font-size:13px;box-sizing:border-box';
+  var lab = 'display:block;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:0 0 5px';
+  function campo(pre, f, val) {
+    return '<div style="margin-bottom:12px;' + (f.corto ? 'flex:1;min-width:110px' : '') + '"><label style="' + lab + '">' + f.label + '</label>' +
+      '<input id="mfc-' + pre + f.k + '" type="' + (f.tipo || 'text') + '" value="' + escHtml(val || '') + '" placeholder="' + escHtml(f.ph || '') + '"' +
+      (f.lista ? ' list="mfc-roles"' : '') + ' autocomplete="off" style="' + est + (f.mayus ? ';text-transform:uppercase' : '') + '"></div>';
+  }
+  var cortos = CAMPOS_FICHA_CLIENTE.filter(function(f) { return f.corto; });
+  var html = '<div class="modal-sheet" style="max-width:480px">' +
+    '<div class="modal-header"><div class="modal-title">' + escHtml(opts.titulo || 'Cliente') + '</div></div>' +
+    CAMPOS_FICHA_CLIENTE.filter(function(f) { return !f.corto; }).map(function(f) { return campo('', f, d[f.k]); }).join('') +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap">' + cortos.map(function(f) { return campo('', f, d[f.k]); }).join('') + '</div>' +
+    (opts.conContacto ? '<div style="font-size:12px;font-weight:700;color:var(--dark);margin:8px 0 10px;padding-top:10px;border-top:1px solid var(--border)">Contacto (opcional)</div>' +
+      CAMPOS_CONTACTO_NUEVO.map(function(f) { return campo('ct-', f, (d.contacto || {})[f.k] || (f.k === 'rol' ? 'Contacto general' : '')); }).join('') +
+      '<datalist id="mfc-roles">' + ROLES_CONTACTO.map(function(r) { return '<option value="' + escHtml(r) + '">'; }).join('') + '</datalist>' : '') +
+    (typeof opts.activo === 'boolean' ? '<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:4px 0"><input type="checkbox" id="mfc-activo"' + (opts.activo ? ' checked' : '') + '> Cliente activo</label>' : '') +
+    '<div class="modal-err" id="mfc-err">La razón social es obligatoria</div>' +
+    '<div style="display:flex;gap:8px;margin-top:16px">' +
+      '<button type="button" id="mfc-cancel" style="flex:1;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:white;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer">Cancelar</button>' +
+      '<button type="button" id="mfc-ok" class="btn-modal-ok" style="flex:2;margin-top:0">Guardar</button></div></div>';
+  var ov = document.createElement('div');
+  ov.className = 'modal-overlay open';
+  ov.style.alignItems = 'center';
+  ov.innerHTML = html;
+  document.body.appendChild(ov);
+  setTimeout(function() { var el = document.getElementById('mfc-nombre'); if (el) el.focus(); }, 50);
+  return new Promise(function(resolve) {
+    function val(id) { var el = document.getElementById('mfc-' + id); return el ? el.value.trim() : ''; }
+    function cerrar(r) { ov.remove(); resolve(r); }
+    document.getElementById('mfc-cancel').onclick = function() { cerrar(null); };
+    document.getElementById('mfc-ok').onclick = function() {
+      var r = {};
+      CAMPOS_FICHA_CLIENTE.forEach(function(f) { r[f.k] = f.mayus ? val(f.k).toUpperCase() : val(f.k); });
+      if (!r.nombre) { document.getElementById('mfc-err').classList.add('vis'); return; }
+      if (opts.conContacto) {
+        var ct = {};
+        CAMPOS_CONTACTO_NUEVO.forEach(function(f) { ct[f.k] = val('ct-' + f.k); });
+        ct.email = ct.email.toLowerCase();
+        r.contacto = (ct.nombre || ct.telefono || ct.email) ? ct : null;
+        if (r.contacto && !ct.nombre) ct.nombre = ct.email || ct.telefono;
+      }
+      if (typeof opts.activo === 'boolean') r.activo = document.getElementById('mfc-activo').checked;
+      cerrar(r);
+    };
+  });
+}
+
+/** Da de alta un cliente con su ficha (y su contacto, si lo trae) en un solo batch. Promise<{id, nombre, cif, activo}>. */
+function crearClienteConFicha(db, ficha) {
+  var ts = firebase.firestore.FieldValue.serverTimestamp(), batch = db.batch();
+  var refCl = db.collection('clientes').doc(), contactos = [];
+  var ct = ficha.contacto;
+  if (ct && ct.nombre) {
+    var refCt = db.collection('contactos').doc();
+    batch.set(refCt, { nombre: ct.nombre, telefono: ct.telefono || '', email: ct.email || '', activo: true, creadoEn: ts });
+    contactos.push({ contactoId: refCt.id, rol: ct.rol || '' });
+  }
+  var doc = { activo: true, contactos: contactos, creadoEn: ts };
+  CAMPOS_FICHA_CLIENTE.forEach(function(f) { doc[f.k] = String(ficha[f.k] || '').trim(); });
+  doc.cif = doc.cif.toUpperCase();
+  batch.set(refCl, doc);
+  return batch.commit().then(function() { return { id: refCl.id, nombre: doc.nombre, cif: doc.cif, activo: true }; });
 }
 // Roles que pueden crear clientes (firestore.rules: clientes → canReadAll()).
 var ROLES_CLIENTES = ['admin', 'director', 'proyecto', 'oficina', 'contabilidad'];

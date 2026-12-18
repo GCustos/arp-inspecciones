@@ -99,31 +99,6 @@
 
 <div class="content" id="content"><div class="spinner"></div></div>
 
-<!-- MODAL: DATOS CLIENTE -->
-<div class="modal-overlay" id="modalCliente">
-  <div class="modal">
-    <div class="modal-title" id="mcTitulo">Nuevo cliente</div>
-    <div class="field">
-      <label>Razón social *</label>
-      <input type="text" id="mcNombre" placeholder="Empresa S.L.">
-      <div class="err" id="mcErr">El nombre es obligatorio</div>
-    </div>
-    <div class="field">
-      <label>CIF</label>
-      <input type="text" id="mcCif" placeholder="B12345678" style="text-transform:uppercase">
-    </div>
-    <div class="toggle-row">
-      <span class="toggle-label">Cliente activo</span>
-      <label class="toggle"><input type="checkbox" id="mcActivo" checked><div class="toggle-track"></div></label>
-    </div>
-    <div class="modal-actions">
-      <button class="btn-cancel" onclick="cerrarModal('modalCliente')">Cancelar</button>
-      <button class="btn-save" id="mcBtnSave" onclick="guardarCliente()">Guardar</button>
-    </div>
-    <button class="btn-danger" id="mcBtnToggle" onclick="toggleActivoCliente()" style="display:none"></button>
-  </div>
-</div>
-
 <!-- MODAL: VINCULAR CONTACTO (buscar existente o crear nuevo) -->
 <div class="modal-overlay" id="modalVincular">
   <div class="modal">
@@ -225,7 +200,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
-<script src="utils.js"></script>
+<script src="utils.js?v=5"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -249,7 +224,7 @@
   var clienteActual = null;
   var contactosDelCliente = []; // [{contactoId, rol, ...datosContacto}] para la vista detalle
   var instalacionesDelCliente = []; // instalaciones cuyo propietarioId === clienteActual.id
-  var editandoClienteId = null;
+
   var editandoVinculo = null;  // {contactoId, idx} del contacto que se está editando
 
   var contactoSeleccionadoId = null; // en modalVincular
@@ -395,6 +370,8 @@
       '<div class="detail-meta">'+(clienteActual.cif?escHtml(clienteActual.cif)+' &middot; ':'')+
         '<span class="badge '+(clienteActual.activo===false?'badge-off':'badge-ok')+'" style="font-size:9px">'+(clienteActual.activo===false?'Inactivo':'Activo')+'</span>'+
       '</div>'+
+      (function(){ var c=clienteActual, d=[c.direccion,[c.cp,c.localidad].filter(Boolean).join(' '),c.provincia].filter(Boolean).join(', ');
+        return d?'<div class="detail-meta">'+escHtml(d)+'</div>':''; })()+
       '<button class="btn-sm" onclick="abrirModalCliente(\''+clienteActual.id+'\')">Editar datos</button>'+
     '</div>'+
     '<div class="sec-label">'+
@@ -450,42 +427,24 @@
   }
 
   // ── MODAL CLIENTE ──
+  // Misma ficha que el alta desde Ofertas (utils.js modalFichaCliente / CAMPOS_FICHA_CLIENTE).
   window.abrirModalCliente=function(id){
-    editandoClienteId=id||null;
     var c=id?todosClientes.find(function(x){return x.id===id;}):null;
-    document.getElementById('mcTitulo').textContent=c?'Editar cliente':'Nuevo cliente';
-    document.getElementById('mcNombre').value=c?(c.nombre||''):'';
-    document.getElementById('mcCif').value=c?(c.cif||''):'';
-    document.getElementById('mcActivo').checked=c?c.activo!==false:true;
-    document.getElementById('mcErr').style.display='none';
-    var btn=document.getElementById('mcBtnSave'); btn.disabled=false; btn.textContent='Guardar';
-    var btnT=document.getElementById('mcBtnToggle');
-    if (c){ btnT.style.display='block'; btnT.textContent=c.activo===false?'Marcar como activo':'Desactivar cliente'; }
-    else { btnT.style.display='none'; }
-    document.getElementById('modalCliente').classList.add('open');
-    setTimeout(function(){document.getElementById('mcNombre').focus();},100);
-  };
-
-  window.guardarCliente=function(){
-    var nombre=document.getElementById('mcNombre').value.trim();
-    if (!nombre){ document.getElementById('mcErr').style.display='block'; return; }
-    document.getElementById('mcErr').style.display='none';
-    var btn=document.getElementById('mcBtnSave'); btn.disabled=true; btn.textContent='Guardando…';
-    var datos={nombre:nombre,cif:document.getElementById('mcCif').value.trim().toUpperCase(),activo:document.getElementById('mcActivo').checked};
-    var op=editandoClienteId
-      ?db.collection('clientes').doc(editandoClienteId).update(datos)
-      :db.collection('clientes').add(Object.assign(datos,{contactos:[],creadoEn:firebase.firestore.FieldValue.serverTimestamp()}));
-    op.then(function(){ cerrarModal('modalCliente'); cargar(); })
-      .catch(function(e){ btn.disabled=false; btn.textContent='Guardar'; alert('Error: '+e.message); });
-  };
-
-  window.toggleActivoCliente=function(){
-    if (!editandoClienteId) return;
-    var c=todosClientes.find(function(x){return x.id===editandoClienteId;});
-    if (!c||!confirm(c.activo===false?'¿Marcar como activo?':'¿Desactivar este cliente?')) return;
-    db.collection('clientes').doc(editandoClienteId).update({activo:c.activo===false})
-      .then(function(){ cerrarModal('modalCliente'); cargar(); })
-      .catch(function(e){ alert('Error: '+e.message); });
+    modalFichaCliente({ titulo:c?'Editar cliente':'Nuevo cliente', datos:c||{}, conContacto:!c, activo:c?c.activo!==false:undefined }).then(function(f){
+      if (!f) return;
+      var op;
+      if (c) {
+        var datos={activo:f.activo};
+        CAMPOS_FICHA_CLIENTE.forEach(function(x){ datos[x.k]=f[x.k]; });
+        op=db.collection('clientes').doc(c.id).update(datos);
+      } else {
+        // Nuevo: si ya hay uno con ese CIF o nombre pregunta si es el mismo (no duplicar fichas)
+        op=resolverCliente(db, todosClientes, f.nombre, f.cif, true, f).then(function(r){
+          if (!r) throw new Error('ya hay un cliente con el CIF '+f.cif+'; búscalo en la lista');
+        });
+      }
+      op.then(function(){ cargar(); }).catch(function(e){ alert('Error: '+e.message); });
+    });
   };
 
   // ── MODAL VINCULAR ──
@@ -636,7 +595,7 @@
     if (vistaActual==='detalle'){ renderLista(); } else { location.href='admin.html'; }
   };
 
-  ['modalCliente','modalVincular','modalContacto'].forEach(function(id){
+  ['modalVincular','modalContacto'].forEach(function(id){
     document.getElementById(id).addEventListener('click',function(e){ if(e.target===this) cerrarModal(id); });
   });
 </script>

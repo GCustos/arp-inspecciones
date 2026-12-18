@@ -102,7 +102,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
-<script src="utils.js?v=4"></script>
+<script src="utils.js?v=5"></script>
 <script src="logo.js"></script>
 <script>
 if (!firebase.apps.length) {
@@ -293,10 +293,17 @@ function htmlCliente(k, etiqueta) {
     '<div class="ac-wrap" id="aw-' + k + '"><input type="text" id="b-' + k + '" placeholder="Buscar cliente por nombre o CIF..." autocomplete="off">' +
       '<div class="ac-dropdown" id="d-' + k + '"></div></div>' +
     '<div id="n-' + k + '" style="display:none;margin-top:8px">' +
-      '<label>CIF del cliente nuevo (opcional)</label><input type="text" id="c-' + k + '" placeholder="CIF" style="text-transform:uppercase">' +
-      '<div class="nota-campo">Se crea como cliente nuevo al guardar la oferta.</div></div>' +
+      '<div class="nota-campo" id="nr-' + k + '"></div>' +
+      '<div class="nota-campo">Cliente nuevo: se da de alta al guardar la oferta. <a href="#" onclick="fichaClienteNuevo(\'' + k + '\');return false">Editar datos</a></div></div>' +
   '</div>';
 }
+// «+ Crear cliente nuevo»: modal con todos los datos (utils.js modalFichaCliente)
+window.fichaClienteNuevo = function(k, nombre) {
+  var prev = pick[k] && pick[k].nuevo ? pick[k].ficha : null;
+  modalFichaCliente({ titulo: 'Cliente nuevo', datos: prev || { nombre: nombre || '' }, conContacto: true }).then(function(f) {
+    if (f) elegirCliente(k, { id: '', nombre: f.nombre, cif: f.cif, nuevo: true, ficha: f });
+  });
+};
 function montarCliente(k) {
   var inp = document.getElementById('b-' + k);
   var ac = acBuscador({
@@ -309,7 +316,7 @@ function montarCliente(k) {
     onElegir: function(c) { elegirCliente(k, { id: c.id, nombre: c.nombre, cif: c.cif || '' }); },
     crear: function(q) {
       return { html: '<span class="ac-nombre">+ Crear cliente nuevo «' + escHtml(q) + '»</span>',
-               onCrear: function(q) { elegirCliente(k, { id: '', nombre: q, cif: '', nuevo: true }); } };
+               onCrear: function(q) { fichaClienteNuevo(k, q); } };
     }
   });
   inp.oninput = function() { pick[k] = null; document.getElementById('n-' + k).style.display = 'none'; ac.buscar(); };
@@ -318,6 +325,9 @@ function elegirCliente(k, c) {
   pick[k] = c;
   document.getElementById('b-' + k).value = c ? c.nombre : '';
   document.getElementById('n-' + k).style.display = c && c.nuevo ? '' : 'none';
+  var f = c && c.ficha, ct = f && f.contacto;
+  document.getElementById('nr-' + k).textContent = f ? [f.cif, [f.direccion, f.cp, f.localidad, f.provincia].filter(Boolean).join(', '),
+    ct ? 'Contacto: ' + [ct.nombre, ct.telefono, ct.email].filter(Boolean).join(' · ') : ''].filter(Boolean).join(' — ') : '';
 }
 // Propietario fijado por la instalación existente (texto, no se elige) o libre (buscador).
 function fijarPropietario(c) {
@@ -597,8 +607,8 @@ function resolverClienteElegido(k) {
   var c = pick[k];
   if (!c.nuevo) return Promise.resolve({ id: c.id || '', nombre: c.nombre || '', cif: c.cif || '' });
   if (c._creado) return c._creado;
-  var cif = ((document.getElementById('c-' + k) || {}).value || '').trim();
-  c._creado = resolverCliente(db, clientes, c.nombre, cif, true).then(function(r) {
+  var cif = (c.ficha || {}).cif || '';
+  c._creado = resolverCliente(db, clientes, c.nombre, cif, true, c.ficha).then(function(r) {
     // Dijo que no es el cliente que ya tiene ese CIF: no se crea otra ficha con el mismo CIF
     if (!r) { c._creado = null; throw new Error('ya hay un cliente con el CIF ' + cif.toUpperCase() + '; elígelo en el buscador o corrige el CIF'); }
     return r;
