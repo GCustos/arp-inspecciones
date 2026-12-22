@@ -936,7 +936,8 @@
         // error y desde la oferta se puede volver a verla.
         if (preOfertaId) {
           db.collection("ofertas").doc(preOfertaId).update({
-            inspeccionesCreadas: firebase.firestore.FieldValue.arrayUnion({ alcance: selectedAlcance, inspeccionId: ref.id })
+            // instalacionId: en una oferta conjunta (varias instalaciones) distingue de cuál es.
+            inspeccionesCreadas: firebase.firestore.FieldValue.arrayUnion({ alcance: selectedAlcance, inspeccionId: ref.id, instalacionId: instalacionId || '' })
           }).catch(function(){});
         }
         return ref;
