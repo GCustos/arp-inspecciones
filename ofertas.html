@@ -1124,7 +1124,26 @@ function renderDetalle(id, o) {
     acciones;
 }
 
+// Lo que impide sacar el PDF o marcar ENVIADA una oferta (guardarla como borrador a medias
+// sí se puede). En el PDF
+// solo salen las partidas con importe, así que una partida a medias (p. ej. los juegos
+// precargados sin precio) desaparecería sin avisar. Devuelve el aviso, o '' si está bien.
+function problemaParaEnviar(o) {
+  var partidas = o.partidas || [];
+  if (!esProyecto(o) && !(o.normas || []).length) return 'Marca al menos una norma aplicable';
+  var aMedias = partidas.filter(function(p) { return ((p.costeUnitario || 0) > 0) !== ((p.unidades || 0) > 0); })[0];
+  if (aMedias) return '«' + aMedias.concepto + '» tiene ' + ((aMedias.unidades || 0) > 0 ? 'unidades pero no precio' : 'precio pero 0 unidades');
+  var total = partidas.reduce(function(s, p) { return s + (p.costeUnitario || 0) * (p.unidades || 0); }, 0);
+  if (!(total > 0)) return 'La oferta no tiene ningún importe';
+  if ((o.descuento || 0) > total) return 'El descuento es mayor que el total';
+  return '';
+}
+
 function cambiarEstado(id, estado) {
+  if (estado === 'enviada' && ofertaCache) {
+    var prob = problemaParaEnviar(ofertaCache);
+    if (prob) { showToast('No se puede marcar enviada: ' + prob + '. Edítala antes.'); return; }
+  }
   var upd = { estado: estado };
   if (estado === 'enviada') upd.fechaEnvio = firebase.firestore.FieldValue.serverTimestamp();
   db.collection('ofertas').doc(id).update(upd).then(function() {
@@ -1207,6 +1226,9 @@ function generarPDF(id) {
   ]).then(function(r) {
     if (!r[0].exists) return;
     var o = r[0].data(), lista = r[2] && r[2].exists ? r[2].data() : null;
+    // Para enviarla hay que sacar el PDF: aquí es donde la oferta tiene que estar completa.
+    var prob = problemaParaEnviar(o);
+    if (prob) { showToast('No se puede generar el PDF: ' + prob + '. Edítala antes.'); return; }
     // Cada tipo de oferta tiene su fila en la lista de documentos ENAC (vinculo.tipo 'oferta' u
     // 'ofertaProyecto'): de ahí salen la revisión del formato y su fecha de entrada en vigor.
     // Sin revisión con fecha no se emite.
