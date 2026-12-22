@@ -445,7 +445,7 @@ var formTipo = 'inspeccion';
 function mostrarForm(ofertaId, datos, tipo) {
   vistaActual = 'form';
   editId = ofertaId || null;
-  udPrecargado = null;
+  precarga = null;
   pick = { prop: null, sol: null };
   document.getElementById('btnNueva').style.display = 'none';
   formTipo = datos ? (esProyecto(datos) ? 'proyecto' : 'inspeccion') : (tipo || '');
@@ -515,6 +515,7 @@ function mostrarForm(ofertaId, datos, tipo) {
       '<thead><tr><th>Concepto</th><th style="text-align:right">€/ud.</th><th style="text-align:right">Uds.</th><th style="text-align:right">Subtotal</th></tr></thead>' +
       '<tbody id="tbPartidas">' + filas + '</tbody></table></div>' +
       '<div style="padding:8px 14px"><button type="button" class="btn-sec" onclick="anadirConcepto()">+ Añadir concepto</button></div>' +
+      '<div class="nota-campo" id="juegosPrecargados" style="padding:0 14px 6px;display:none"></div>' +
       '<div class="nota-campo" style="padding:0 14px 10px">En el PDF solo salen las partidas con importe.</div></div>' +
     '<div class="form-card">' +
       '<div class="form-field"><label>Descuento (€)</label>' +
@@ -530,7 +531,8 @@ function mostrarForm(ofertaId, datos, tipo) {
   montarInstalacion();
   montarCliente('prop');
   montarCliente('sol');
-  if (instSelActual) onCambioInstalacion();
+  cargandoForm = !!datos;
+  try { if (instSelActual) onCambioInstalacion(); } finally { cargandoForm = false; }
   rellenarClientesOferta(datos);
   recalc();
 }
@@ -714,14 +716,19 @@ window.onCambioInstalacion = function() {
   fijarPropietario(inst && inst.propietarioId
     ? { id: inst.propietarioId, nombre: cl ? cl.nombre : (inst.propietario || ''), cif: (cl && cl.cif) || (inst.cif && inst.cif !== '__PENDIENTE__' ? inst.cif : ''), deInstalacion: true }
     : null);
+  // Lo de la instalación anterior se limpia antes de nada (te equivocaste de instalación,
+  // o la has quitado): normas, solicitante y nº de juegos.
+  deshacerPrecarga();
   if (!inst) return;
+  precarga = { instalacionId: val, juegos: null };
   // Precargar las normas de los alcances que la instalación ya tenía — editable igual
-  // (esta oferta puede añadir un alcance nuevo marcando otra norma).
-  if (inst.alcances) {
+  // (esta oferta puede añadir un alcance nuevo marcando otra norma). Al abrir una oferta
+  // guardada no: sus normas son las que se guardaron.
+  if (inst.alcances && !cargandoForm) {
     NORMAS.forEach(function(n, i) {
       if (!n.alcanceApp) return;
       var cb = document.getElementById('norma-' + i);
-      if (cb && inst.alcances.indexOf(n.alcanceApp) >= 0) cb.checked = true;
+      if (cb && !cb.checked && inst.alcances.indexOf(n.alcanceApp) >= 0) { cb.checked = true; }
     });
   }
   // Solo en oferta nueva (no al editar una ya guardada, para no pisar datos existentes).
@@ -739,42 +746,77 @@ window.onCambioInstalacion = function() {
   }
 };
 
-// Precarga "Unidades" de la primera partida con el nº de juegos de la última inspección
-// de esta instalación — solo orienta, el campo sigue siendo editable (el nº de juegos
-// puede haber cambiado desde entonces).
-// Si el valor actual lo puso esta precarga (no el usuario), se sustituye al cambiar de
-// instalación; si el usuario ya lo tocó a mano, se respeta.
-var udPrecargado = null;
-function primeraUd() { return document.querySelector('#tbPartidas .inp-ud'); }
-function precargarJuegosUltimaInspeccion(instalacionId) {
+// ─── PRECARGA DESDE LA INSTALACIÓN ─────────────────────────────────────────
+// precarga: hay una instalación elegida y ha rellenado lo suyo. Normas, solicitante y nº de
+// juegos son de ESA instalación: al quitarla o cambiarla se limpian del todo (aunque se
+// hubieran tocado a mano) y se cargan los de la nueva. Precios, otras partidas, descuento y
+// exclusiones no dependen de la instalación y se quedan.
+var precarga = null;
+var cargandoForm = false; // true mientras mostrarForm rellena una oferta guardada
+function deshacerPrecarga() {
+  var p = precarga;
+  precarga = null;
+  pintarJuegosPrecargados(null);
+  if (!p) return;
+  NORMAS.forEach(function(n, i) {
+    var cb = document.getElementById('norma-' + i);
+    if (cb) cb.checked = false;
+  });
+  var otras = document.getElementById('fNormaOtrasWrap');
+  if (otras) otras.style.display = 'none';
+  elegirCliente('sol', null);
+  ponerSolicitante(true);
   var ud0 = primeraUd();
-  var autoAnterior = ud0 && udPrecargado !== null && parseFloat(ud0.value) === udPrecargado;
-  if (autoAnterior) { ud0.value = 0; udPrecargado = null; recalc(); }
+  if (ud0) { ud0.value = 0; recalc(); }
+}
+
+// Nº de juegos (tipo 'R', sin auxiliares) de la última inspección de CADA alcance de la
+// instalación: GF Victoria → PAA 21 + SAE 2. La suma va a "Unidades" de la primera partida
+// (solo orienta, sigue siendo editable: el nº de juegos puede haber cambiado) y el
+// desglose se muestra bajo la tabla.
+function primeraUd() { return document.querySelector('#tbPartidas .inp-ud'); }
+function contarJuegos(insp) {
+  var circuitos = insp.circuitos;
+  if (!circuitos) return 0;
+  if (!Array.isArray(circuitos)) circuitos = Object.values(circuitos);
+  return circuitos.reduce(function(s, c) {
+    var juegos = c.juegos;
+    if (!juegos) return s;
+    if (!Array.isArray(juegos)) juegos = Object.values(juegos);
+    return s + juegos.filter(function(j) { return j.tipo === 'R'; }).length;
+  }, 0);
+}
+function precargarJuegosUltimaInspeccion(instalacionId) {
   db.collection('inspecciones').where('instalacionId', '==', instalacionId).get().then(function(snap) {
     // Respuesta tardía de una instalación que ya no está elegida: se ignora.
-    if ((document.getElementById('fInstalacion') || {}).value !== instalacionId) return;
-    if (snap.empty) return;
-    var docs = [];
-    snap.forEach(function(d) { docs.push(d.data()); });
-    docs.sort(function(a, b) { return (b.fechaCreacion && b.fechaCreacion.seconds || 0) - (a.fechaCreacion && a.fechaCreacion.seconds || 0); });
-    var ultima = docs[0];
-    var circuitos = ultima.circuitos;
-    if (!circuitos) return;
-    if (!Array.isArray(circuitos)) circuitos = Object.values(circuitos);
-    var totalJuegos = circuitos.reduce(function(s, c) {
-      var juegos = c.juegos;
-      if (!juegos) return s;
-      if (!Array.isArray(juegos)) juegos = Object.values(juegos);
-      return s + juegos.filter(function(j) { return j.tipo === 'R'; }).length;
-    }, 0);
-    if (!totalJuegos) return;
+    if (!precarga || precarga.instalacionId !== instalacionId) return;
+    // Última por alcance: la de fecha de inspección más reciente (a igualdad, la creada después).
+    var ult = {};
+    snap.forEach(function(d) {
+      var i = d.data(), alc = i.tipoAlcance || '?';
+      var k = (i.fechaInspeccion || '') + '|' + String((i.fechaCreacion && i.fechaCreacion.seconds) || 0).padStart(12, '0');
+      if (!ult[alc] || k > ult[alc].k) ult[alc] = { k: k, fecha: i.fechaInspeccion || '', juegos: contarJuegos(i) };
+    });
+    var juegos = Object.keys(ult).sort().map(function(a) { return { alcance: a, juegos: ult[a].juegos, fecha: ult[a].fecha }; })
+      .filter(function(j) { return j.juegos > 0; });
+    if (!juegos.length) return;
+    precarga.juegos = juegos;
+    pintarJuegosPrecargados(juegos);
+    var total = juegos.reduce(function(s, j) { return s + j.juegos; }, 0);
     var ud0 = primeraUd();
     if (ud0 && (!ud0.value || parseFloat(ud0.value) === 0)) {
-      ud0.value = totalJuegos;
-      udPrecargado = totalJuegos;
+      ud0.value = total;
       recalc();
     }
   }).catch(function(e) { console.warn('No se pudo precargar nº de juegos:', e.message); });
+}
+function pintarJuegosPrecargados(juegos) {
+  var el = document.getElementById('juegosPrecargados');
+  if (!el) return;
+  el.style.display = juegos ? '' : 'none';
+  el.textContent = juegos ? 'Última inspección: ' + juegos.map(function(j) {
+    return j.alcance + ' ' + j.juegos + ' juego' + (j.juegos === 1 ? '' : 's') + (j.fecha ? ' (' + fmtFecha(j.fecha) + ')' : '');
+  }).join(' · ') : '';
 }
 
 // Partidas del formulario: las fijas (PARTIDAS) y las añadidas a mano (extra).
