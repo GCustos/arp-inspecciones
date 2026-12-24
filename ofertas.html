@@ -57,6 +57,7 @@
     .chk-linea{display:flex !important;align-items:center;gap:8px;text-transform:none !important;font-size:13px !important;color:var(--text) !important;cursor:pointer}
     .chk-linea input{width:auto !important}
     .inp-concepto{width:100%;padding:5px 7px;border:1.5px solid var(--border);border-radius:6px;font-family:inherit;font-size:11px}
+    .buscar-oferta{width:100%;box-sizing:border-box;padding:10px 12px;margin-bottom:12px;border:1px solid var(--border);border-radius:8px;font-size:14px}
     .inst-extra{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px}
     .inst-extra .ac-lugar{font-size:11px;color:var(--muted)}
     .btn-quitar{background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;padding:0 7px}
@@ -118,7 +119,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
-<script src="utils.js?v=5"></script>
+<script src="utils.js?v=6"></script>
 <script src="logo.js"></script>
 <script>
 if (!firebase.apps.length) {
@@ -302,6 +303,7 @@ function cargarOfertas() {
 }
 
 var filtroTipo    = null; // null = todos · 'inspeccion' · 'proyecto'
+var filtroQ       = '';   // buscador del listado
 window.setFiltroEstado = function(estado) { filtroEstado = estado; renderListaOfertas(); };
 window.setFiltroTipo = function(t) { filtroTipo = t; renderListaOfertas(); };
 
@@ -319,17 +321,39 @@ function renderListaOfertas() {
       return '<button class="filtro-btn' + (filtroTipo === t[0] ? ' active' : '') + '" onclick="setFiltroTipo(' + (t[0] ? '\'' + t[0] + '\'' : 'null') + ')">' + t[1] + '</button>';
     }).join('') +
     (puedeEditarCatalogo() ? '<button class="filtro-btn" style="margin-left:auto" onclick="mostrarCatalogo()">Catálogo de proyectos</button>' : '') +
-  '</div>';
+  '</div>' +
+  '<input type="search" id="buscarOferta" class="buscar-oferta" placeholder="Buscar por cliente, instalación, nº de oferta, alcance…" autocomplete="off" value="' + escHtml(filtroQ) + '" oninput="filtroQ=this.value;pintarListaOfertas()">';
+  document.getElementById('content').innerHTML = filtros + '<div id="listaOfertas"></div>';
+  pintarListaOfertas();
+}
+// Solo la lista (el buscador no se repinta, así no pierde el foco al escribir).
+function pintarListaOfertas() {
+  var cont = document.getElementById('listaOfertas');
+  if (!cont) return;
   var lista = ofertasCache.filter(function(o) {
     return (!filtroEstado || o.estado === filtroEstado) &&
-      (!filtroTipo || (filtroTipo === 'proyecto') === esProyecto(o));
+      (!filtroTipo || (filtroTipo === 'proyecto') === esProyecto(o)) &&
+      coincideBusqueda(filtroQ, camposBusquedaOferta(o));
   });
   if (!lista.length) {
-    document.getElementById('content').innerHTML = filtros +
-      '<div class="empty-state">' + (ofertasCache.length ? 'No hay ofertas con ese filtro.' : 'No hay ofertas todavía.<br>Pulsa <strong>+ Nueva</strong> para crear la primera.') + '</div>';
+    cont.innerHTML = '<div class="empty-state">' + (ofertasCache.length ? 'No hay ofertas con ese filtro.' : 'No hay ofertas todavía.<br>Pulsa <strong>+ Nueva</strong> para crear la primera.') + '</div>';
     return;
   }
-  document.getElementById('content').innerHTML = filtros + lista.map(function(o) { return renderOfertaCard(o.id, o); }).join('');
+  cont.innerHTML = (filtroQ ? '<div class="nota-campo" style="margin:0 0 8px">' + lista.length + ' oferta' + (lista.length === 1 ? '' : 's') + '</div>' : '') +
+    lista.map(function(o) { return renderOfertaCard(o.id, o); }).join('');
+}
+// Dónde busca el buscador del listado.
+function camposBusquedaOferta(o) {
+  var c = [o.nOferta, o.clienteNombre, o.solicitanteNombre, o.propietarioNombre, o.instalacionNombre, o.proyecto, o.titulo, o.creadoPorNombre]
+    .concat(o.alcances || []);
+  // De cada instalación, también lo de su ficha: municipio, localidad, código y alias.
+  instalacionesDeOferta(o).forEach(function(i) {
+    var f = instPorId(i.id) || {};
+    c.push(i.nombre, i.codigo, f.codigo, f.municipio, f.localidad, f.provincia);
+    c.push.apply(c, (f.aliases || []).concat(f.aka || []));
+  });
+  (o.proyectos || []).forEach(function(p) { c.push(p.nombre); });
+  return c;
 }
 
 function renderOfertaCard(id, o) {

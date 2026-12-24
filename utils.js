@@ -241,6 +241,18 @@ function buscarPlantillaCircuitos(db, instalacionId, alcance) {
 function normBusqueda(s) {
   return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
+/**
+ * Normalización laxa para los buscadores de listados: sin acentos, mayúsculas ni espacios,
+ * y sin letras repetidas («Avilés» = «aviles», «clim bat» = «Climbat», «Jumpland» = «jumplannd»).
+ */
+function normBusq(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '').replace(/(.)\1+/g, '$1');
+}
+/** ¿Aparece lo buscado (q) en alguno de los campos? Con q vacío, sí. */
+function coincideBusqueda(q, campos) {
+  q = normBusq(q);
+  return !q || campos.some(function(v) { return normBusq(v).indexOf(q) !== -1; });
+}
 function acBuscador(opts) {
   var max = opts.max || 8, min = opts.min || 2, res = [];
   function cerrar() { opts.dropdown.style.display = 'none'; }

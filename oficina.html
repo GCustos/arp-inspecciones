@@ -138,7 +138,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
-<script src="utils.js?v=2"></script>
+<script src="utils.js?v=6"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -306,7 +306,6 @@
 
   // ── FILTROS ──
   // Sin acentos, mayúsculas, espacios ni letras dobladas (igual que en Clientes).
-  function normBusq(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '').replace(/(.)\1+/g, '$1'); }
 
   function pasaFiltros(i) {
     var f = i.fechaInspeccion || '';
@@ -328,8 +327,7 @@
       var sa = i.seguimientoAdmin || {};
       var texto = [i.nombreInstalacion, codigoInsp(i), i.nRegistro, i.localidad, i.propietario, i.solicitante, i.gestor,
         sa.ofertaRef, sa.nFactura, sa.obs].concat((sa.pagos || []).map(function(p){ return p.referencia; }));
-      var q = normBusq(F.q);
-      if (!texto.some(function(v){ return normBusq(v).indexOf(q) !== -1; })) return false;
+      if (!coincideBusqueda(F.q, texto)) return false;
     }
     return true;
   }

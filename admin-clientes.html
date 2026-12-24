@@ -200,7 +200,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
-<script src="utils.js?v=5"></script>
+<script src="utils.js?v=6"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -286,7 +286,6 @@
 
   // Sin acentos, mayúsculas, espacios ni letras dobladas: "massanasa", "topjump" o
   // "sagunt" encuentran Massanassa, Top Jump y Sagunt/Sagunto.
-  function normBusq(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,'').replace(/(.)\1+/g,'$1'); }
 
   // Instalaciones donde el cliente figura como propietario (por id), gestor o solicitante
   // (estos dos se guardan por nombre en la instalación).
