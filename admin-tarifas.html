@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="theme-color" content="#C8993A">
+  <title>Tarifas - ARP</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .content{padding:12px 16px;max-width:760px;margin:0 auto;padding-bottom:90px}
+    .card{background:white;border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+    .card-cab{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+    .card-cab input{flex:1;font-weight:700}
+    .fila{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+    .fila label{font-size:11px;font-weight:600;color:var(--muted)}
+    input,select,textarea{padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px;color:var(--text);background:white;box-sizing:border-box}
+    input:focus,select:focus,textarea:focus{border-color:var(--gold);outline:none}
+    textarea{width:100%;min-height:50px;resize:vertical}
+    .num{width:90px;text-align:right}
+    .corto{width:120px}
+    .sub{border-left:3px solid var(--border);padding-left:10px;margin:8px 0}
+    .sub-tit{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
+    .btn-quitar{background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;padding:4px 8px}
+    .btn-sec{background:white;border:1.5px solid var(--border);border-radius:8px;padding:7px 12px;font-family:inherit;font-size:12px;cursor:pointer;color:var(--text)}
+    .chk{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text)}
+    .nota{font-size:11px;color:var(--muted);margin-top:4px}
+    .web-prev{background:var(--surf);border-radius:10px;padding:10px 12px}
+    .web-prev table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:10px;background:white}
+    .web-prev th,.web-prev td{border:1px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top}
+    .web-prev td:last-child{text-align:right;white-space:nowrap}
+    .web-prev .g{font-weight:700;font-size:12px;margin:8px 0 4px}
+    .web-prev .n{font-size:11px;color:var(--muted)}
+    .solo-lectura input,.solo-lectura select,.solo-lectura textarea{pointer-events:none;background:var(--surf)}
+    .solo-lectura .btn-quitar,.solo-lectura .btn-sec,.solo-lectura .btn-primary{display:none}
+    .barra{position:fixed;left:0;right:0;bottom:0;background:white;border-top:1px solid var(--border);padding:10px 16px;display:flex;gap:10px;justify-content:center}
+  </style>
+</head>
+<body>
+
+<div class="app-header">
+  <button class="btn-back" onclick="history.back()">&#8592;</button>
+  <div class="hdr-mark" onclick="location.href='index.html'" style="cursor:pointer" title="Inicio">ARP</div>
+  <div class="hdr-title">Tarifas</div>
+</div>
+
+<div class="content" id="content"><div class="spinner"></div></div>
+
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+<script src="utils.js?v=6"></script>
+<script src="tarifas.js?v=1"></script>
+<script>
+  if (!firebase.apps.length) {
+    firebase.initializeApp({
+      apiKey:"AIzaSyDncKj2_RBJWgzzjOn2079x47pf_ycGFlc",
+      authDomain:"arp-inspecciones.firebaseapp.com",
+      projectId:"arp-inspecciones",
+      storageBucket:"arp-inspecciones.firebasestorage.app",
+      messagingSenderId:"35880168451",
+      appId:"1:35880168451:web:090e3c250b4416ed0b3236"
+    });
+  }
+  var auth = firebase.auth();
+  var db = firebase.firestore();
+
+  // Editor de config/tarifas (módulo tarifas.js). Las tarifas son públicas: la web las lee de
+  // este mismo documento (firestore.rules: lectura libre, escritura solo isConfigEditor).
+  // Aquí se editan las reglas (`servicios`); la vista de la web (`grupos`) se genera al guardar.
+  var T = null;            // documento en edición
+  var usuario = null;
+  var editable = false;
+
+  initAuth({
+    // Las ve quien hace ofertas; las editan admin y director (y las reglas lo limitan a las
+    // personas autorizadas para la web).
+    roles: ['admin', 'director', 'proyecto', 'oficina'],
+    onReady: function(user, ud) {
+      usuario = { email: user.email, rol: ud.rol };
+      editable = ud.rol === 'admin' || ud.rol === 'director';
+      Tarifas.cargar(db, true).then(function(t) {
+        T = t ? JSON.parse(JSON.stringify(t)) : { minimo: 0, notasGenerales: [], servicios: [] };
+        if (!T.servicios) T.servicios = [];
+        pintar();
+      });
+    }
+  });
+
+  function v(x) { return x === undefined || x === null ? '' : x; }
+  function attr(x) { return escHtml(String(v(x))); }
+
+  function htmlServicio(s, i) {
+    var modos = Object.keys(Tarifas.MODOS).map(function(m) {
+      return '<option value="' + m + '"' + (s.modo === m ? ' selected' : '') + '>' + Tarifas.MODOS[m] + '</option>';
+    }).join('');
+    var h = '<div class="card" data-i="' + i + '">' +
+      '<div class="card-cab"><input type="text" class="s-label" value="' + attr(s.label) + '" placeholder="Nombre del servicio (sale en la web)">' +
+        '<button type="button" class="btn-quitar" title="Quitar servicio" onclick="quitarServicio(' + i + ')">&#10005;</button></div>' +
+      '<div class="fila"><label>Normas</label><input type="text" class="s-normas" style="flex:1" value="' + attr((s.normas || []).join(', ')) + '" placeholder="UNE-EN 15567, … (como se marcan en la oferta)"></div>' +
+      '<div class="fila"><label>Cálculo</label><select class="s-modo" onchange="releer();pintar()">' + modos + '</select>' +
+        '<label class="chk"><input type="checkbox" class="s-web"' + (s.web !== false ? ' checked' : '') + '> Mostrar en la web</label>' +
+        '<label class="chk"><input type="checkbox" class="s-enac"' + (s.enac ? ' checked' : '') + '> ENAC</label></div>';
+    if (s.modo === 'tramos') {
+      h += '<div class="sub"><div class="fila"><label>Unidad</label><input type="text" class="s-unidad corto" value="' + attr(s.unidad) + '" placeholder="juego">' +
+          '<label>Incluidas en el mínimo</label><input type="number" min="0" class="s-incluidos num" value="' + attr(s.incluidos) + '"></div>' +
+        '<div class="sub-tit">Precio de cada unidad adicional, según el total</div>' +
+        (s.tramos || []).map(function(t, k) {
+          return '<div class="fila tramo">Hasta <input type="number" min="1" class="t-hasta num" value="' + attr(t.hasta) + '" placeholder="sin límite"> → ' +
+            '<input type="number" min="0" step="0.01" class="t-precio num" value="' + attr(t.precio) + '"> €' +
+            '<button type="button" class="btn-quitar" onclick="releer();T.servicios[' + i + '].tramos.splice(' + k + ',1);pintar()">&#10005;</button></div>';
+        }).join('') +
+        '<button type="button" class="btn-sec" onclick="releer();(T.servicios[' + i + '].tramos=T.servicios[' + i + '].tramos||[]).push({hasta:null,precio:0});pintar()">+ Tramo</button>' +
+        '<div class="nota">Deja «Hasta» vacío en el último tramo (sin límite).</div></div>';
+    } else if (s.modo === 'precio') {
+      h += '<div class="sub"><div class="fila"><label class="chk"><input type="checkbox" class="s-porud"' + (s.porUnidad ? ' checked' : '') + ' onchange="releer();pintar()"> Precio por unidad</label>' +
+          (s.porUnidad ? '<label>Unidad</label><input type="text" class="s-unidad corto" value="' + attr(s.unidad) + '" placeholder="hinchable">' : '') + '</div>' +
+        '<div class="sub-tit">' + ((s.opciones || []).length > 1 ? 'Tamaños (lo elige quien hace la oferta)' : 'Precio') + '</div>' +
+        (s.opciones || []).map(function(o, k) {
+          return '<div class="fila opcion"><input type="text" class="o-nombre corto" value="' + attr(o.nombre) + '" placeholder="Tamaño (opcional)">' +
+            '<input type="number" min="0" step="0.01" class="o-precio num" value="' + attr(o.precio) + '"> €' +
+            '<button type="button" class="btn-quitar" onclick="releer();T.servicios[' + i + '].opciones.splice(' + k + ',1);pintar()">&#10005;</button></div>';
+        }).join('') +
+        '<button type="button" class="btn-sec" onclick="releer();(T.servicios[' + i + '].opciones=T.servicios[' + i + '].opciones||[]).push({nombre:\'\',precio:0});pintar()">+ Precio / tamaño</button></div>';
+    } else if (s.modo === 'manual') {
+      h += '<div class="sub"><div class="fila"><label>Texto en lugar del precio</label><input type="text" class="s-texto" style="flex:1" value="' + attr(s.texto) + '" placeholder="Según instalación"></div></div>';
+    } else if (s.modo === 'gastos') {
+      h += '<div class="sub"><div class="sub-tit">Gastos (en la oferta se aplican a mano a su partida)</div>' +
+        (s.gastos || []).map(function(g, k) {
+          return '<div class="fila gasto"><input type="text" class="g-concepto corto" value="' + attr(g.concepto) + '" placeholder="Dietas">' +
+            '<input type="number" min="0" step="0.01" class="g-precio num" value="' + attr(g.precio) + '"> € por ' +
+            '<input type="text" class="g-unidad" style="width:70px" value="' + attr(g.unidad) + '" placeholder="día">' +
+            ' → partida <input type="text" class="g-partida" style="flex:1;min-width:150px" value="' + attr(g.partida) + '" placeholder="Dietas y Alojamiento">' +
+            '<button type="button" class="btn-quitar" onclick="releer();T.servicios[' + i + '].gastos.splice(' + k + ',1);pintar()">&#10005;</button></div>';
+        }).join('') +
+        '<button type="button" class="btn-sec" onclick="releer();(T.servicios[' + i + '].gastos=T.servicios[' + i + '].gastos||[]).push({concepto:\'\',precio:0,unidad:\'\',partida:\'\'});pintar()">+ Gasto</button></div>';
+    }
+    h += '<textarea class="s-notas" placeholder="Notas (salen en la web bajo el servicio)">' + escHtml(v(s.notas)) + '</textarea></div>';
+    return h;
+  }
+
+  function htmlVistaWeb() {
+    var grupos = Tarifas.vistaWeb(T);
+    if (!grupos.length) return '<div class="nota">Nada marcado para la web.</div>';
+    return grupos.map(function(g) {
+      return '<div class="g">' + escHtml(g.label) + '</div><table><tbody>' + g.items.map(function(it) {
+        return '<tr><td>' + escHtml(it.servicio) + (it.enac ? ' <b style="color:var(--gold);font-size:10px">ENAC</b>' : '') +
+          (it.notas ? '<div class="n">' + escHtml(it.notas) + '</div>' : '') + '</td><td>' + escHtml(it.precio) +
+          (it.unidad ? '<div class="n">' + escHtml(it.unidad) + '</div>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    }).join('');
+  }
+
+  function pintar() {
+    var c = document.getElementById('content');
+    c.className = 'content' + (editable ? '' : ' solo-lectura');
+    c.innerHTML =
+      (editable ? '' : '<div class="nota" style="margin-bottom:10px">Solo lectura: las tarifas las editan admin y director.</div>') +
+      '<div class="nota" style="margin-bottom:10px">Son <b>públicas</b>: la web de ARP las muestra tal cual (lo marcado «Mostrar en la web»). Las ofertas las usan para rellenar «Inspección técnica…» (el mínimo o el precio) y «Ensayos técnicos…» (unidades por encima de las incluidas). Cambiarlas no toca las ofertas ya hechas.</div>' +
+      '<div class="card"><div class="fila"><label>Precio mínimo por servicio</label><input type="number" min="0" step="0.01" id="tMinimo" class="num" value="' + attr(T.minimo) + '"> €' +
+        '<span class="nota">sin desplazamiento, dietas ni pernoctación</span></div>' +
+        '<div class="sub-tit" style="margin-top:8px">Notas generales (una por línea)</div>' +
+        '<textarea id="tNotas">' + escHtml((T.notasGenerales || []).join('\n')) + '</textarea></div>' +
+      '<div class="sec-label">Servicios</div>' +
+      '<div id="servicios">' + T.servicios.map(htmlServicio).join('') + '</div>' +
+      '<button type="button" class="btn-sec" style="width:100%" onclick="releer();T.servicios.push({id:\'s\'+Date.now(),label:\'\',normas:[],modo:\'precio\',opciones:[{nombre:\'\',precio:0}],web:true});pintar()">+ Añadir servicio</button>' +
+      '<div class="sec-label">Así se verá en la web</div><div class="web-prev" id="webPrev">' + htmlVistaWeb() + '</div>' +
+      (editable ? '<div class="barra"><button class="btn-primary" onclick="guardar()">Guardar tarifas</button></div>' : '');
+    if (editable) c.oninput = function() { releer(); document.getElementById('webPrev').innerHTML = htmlVistaWeb(); };
+  }
+
+  // Formulario → T (sin repintar)
+  window.releer = function() {
+    function n(el) { var x = parseFloat(el && el.value); return isNaN(x) ? null : x; }
+    T.minimo = n(document.getElementById('tMinimo')) || 0;
+    T.notasGenerales = (document.getElementById('tNotas').value || '').split('\n').map(function(x) { return x.trim(); }).filter(Boolean);
+    document.querySelectorAll('#servicios > .card').forEach(function(el) {
+      var s = T.servicios[+el.getAttribute('data-i')];
+      function q(c) { return el.querySelector(c); }
+      s.label = q('.s-label').value.trim();
+      s.normas = q('.s-normas').value.split(',').map(function(x) { return x.trim(); }).filter(Boolean);
+      s.modo = q('.s-modo').value;
+      s.web = q('.s-web').checked;
+      s.enac = q('.s-enac').checked;
+      s.notas = q('.s-notas').value.trim();
+      if (q('.s-unidad')) s.unidad = q('.s-unidad').value.trim();
+      if (q('.s-incluidos')) s.incluidos = n(q('.s-incluidos')) || 0;
+      if (q('.s-porud')) s.porUnidad = q('.s-porud').checked;
+      if (q('.s-texto')) s.texto = q('.s-texto').value.trim();
+      if (s.modo === 'tramos') s.tramos = [].map.call(el.querySelectorAll('.tramo'), function(f) { return { hasta: n(f.querySelector('.t-hasta')), precio: n(f.querySelector('.t-precio')) || 0 }; });
+      if (s.modo === 'precio') s.opciones = [].map.call(el.querySelectorAll('.opcion'), function(f) { return { nombre: f.querySelector('.o-nombre').value.trim(), precio: n(f.querySelector('.o-precio')) || 0 }; });
+      if (s.modo === 'gastos') s.gastos = [].map.call(el.querySelectorAll('.gasto'), function(f) {
+        return { concepto: f.querySelector('.g-concepto').value.trim(), precio: n(f.querySelector('.g-precio')) || 0, unidad: f.querySelector('.g-unidad').value.trim(), partida: f.querySelector('.g-partida').value.trim() };
+      });
+    });
+  };
+
+  window.quitarServicio = function(i) {
+    releer();
+    if (!confirm('¿Quitar «' + (T.servicios[i].label || 'servicio sin nombre') + '»?')) return;
+    T.servicios.splice(i, 1);
+    pintar();
+  };
+
+  // Lo que se guarda: reglas + vista web generada (para que la web y las ofertas no puedan
+  // decir cosas distintas). Devuelve el aviso si algo está incompleto.
+  function problema() {
+    var ids = {};
+    for (var k = 0; k < T.servicios.length; k++) {
+      var s = T.servicios[k], nom = '«' + (s.label || 'servicio ' + (k + 1)) + '»';
+      if (!s.label) return 'Falta el nombre del servicio ' + (k + 1);
+      if (s.modo === 'tramos' && !(s.tramos || []).length) return nom + ': añade al menos un tramo';
+      if (s.modo === 'tramos' && (s.tramos || []).filter(function(t) { return t.hasta == null; }).length !== 1) return nom + ': deja un solo tramo sin límite («Hasta» vacío), el último';
+      if (s.modo === 'precio' && !(s.opciones || []).length) return nom + ': falta el precio';
+      if (s.modo === 'precio' && s.opciones.length > 1 && s.opciones.some(function(o) { return !o.nombre; })) return nom + ': pon nombre a cada tamaño';
+      (s.normas || []).forEach(function(nr) { ids[nr] = (ids[nr] || 0) + 1; });
+    }
+    var rep = Object.keys(ids).filter(function(nr) { return ids[nr] > 1; });
+    if (rep.length) return 'La norma ' + rep[0] + ' está en más de un servicio';
+    return '';
+  }
+
+  window.guardar = function() {
+    releer();
+    var p = problema();
+    if (p) { showToast(p); return; }
+    var doc = {
+      minimo: T.minimo, notasGenerales: T.notasGenerales, servicios: T.servicios,
+      grupos: Tarifas.vistaWeb(T),
+      actualizadoPor: usuario.email, actualizado: firebase.firestore.FieldValue.serverTimestamp()
+    };
+    db.collection('config').doc('tarifas').set(doc).then(function() {
+      Tarifas.cargar(db, true);
+      showToast('Tarifas guardadas');
+    }).catch(function(e) {
+      showToast(/permission/i.test(e.message) ? 'No tienes permiso para cambiar las tarifas (solo las personas autorizadas para la web)' : 'Error: ' + e.message);
+    });
+  };
+</script>
+</body>
+</html>

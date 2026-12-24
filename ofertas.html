@@ -57,6 +57,12 @@
     .chk-linea{display:flex !important;align-items:center;gap:8px;text-transform:none !important;font-size:13px !important;color:var(--text) !important;cursor:pointer}
     .chk-linea input{width:auto !important}
     .inp-concepto{width:100%;padding:5px 7px;border:1.5px solid var(--border);border-radius:6px;font-family:inherit;font-size:11px}
+    .tf-fila{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 0;font-size:12px;border-bottom:1px dashed var(--border)}
+    .tf-fila.tf-off{opacity:.5}
+    .tf-fila .tf-serv{font-weight:600;min-width:140px}
+    .tf-fila .tf-ud{width:64px}
+    .tf-fila .tf-det{color:var(--muted);flex:1;min-width:160px}
+    .tf-inst{font-size:12px;font-weight:700;color:var(--gold);margin-top:8px}
     .buscar-oferta{width:100%;box-sizing:border-box;padding:10px 12px;margin-bottom:12px;border:1px solid var(--border);border-radius:8px;font-size:14px}
     .inst-extra{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px}
     .inst-extra .ac-lugar{font-size:11px;color:var(--muted)}
@@ -120,6 +126,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
 <script src="utils.js?v=6"></script>
+<script src="tarifas.js?v=1"></script>
 <script src="logo.js"></script>
 <script>
 if (!firebase.apps.length) {
@@ -248,6 +255,7 @@ initAuth({
     cargarClientes();
     cargarInstalaciones();
     cargarCatalogo();
+    Tarifas.cargar(db).then(function(t) { tarifas = t; pintarPanelTarifa(); });
     cargarOfertas();
   }
 });
@@ -320,7 +328,8 @@ function renderListaOfertas() {
     TIPOS.map(function(t) {
       return '<button class="filtro-btn' + (filtroTipo === t[0] ? ' active' : '') + '" onclick="setFiltroTipo(' + (t[0] ? '\'' + t[0] + '\'' : 'null') + ')">' + t[1] + '</button>';
     }).join('') +
-    (puedeEditarCatalogo() ? '<button class="filtro-btn" style="margin-left:auto" onclick="mostrarCatalogo()">Catálogo de proyectos</button>' : '') +
+    '<button class="filtro-btn" style="margin-left:auto" onclick="location.href=\'admin-tarifas.html\'">Tarifas</button>' +
+    (puedeEditarCatalogo() ? '<button class="filtro-btn" onclick="mostrarCatalogo()">Catálogo de proyectos</button>' : '') +
   '</div>' +
   '<input type="search" id="buscarOferta" class="buscar-oferta" placeholder="Buscar por cliente, instalación, nº de oferta, alcance…" autocomplete="off" value="' + escHtml(filtroQ) + '" oninput="filtroQ=this.value;pintarListaOfertas()">';
   document.getElementById('content').innerHTML = filtros + '<div id="listaOfertas"></div>';
@@ -524,6 +533,10 @@ function mostrarForm(ofertaId, datos, tipo) {
     partidas = [{ concepto: PARTIDAS[0], costeUnitario: 0, unidades: 0 }].concat(partidas);
   var filas = partidas.map(function(p) { return filaPartida(p, !p.instalacionId && (p.extra || PARTIDAS.indexOf(p.concepto) < 0)); }).join('');
   instExtra = ((datos && datos.instalaciones) || []).map(function(x) { return x.id; }).filter(function(id) { return id !== instSelActual; });
+  tarifaSel = {};
+  ((datos && datos.tarifaCalculo) || []).forEach(function(r) {
+    tarifaSel[(r.instalacionId || '') + '|' + r.norma] = { incluir: r.incluir !== false, unidades: r.unidades || 0, opcionNombre: r.opcion || '', auto: false };
+  });
 
   document.getElementById('content').innerHTML =
     '<div class="sec-label">Instalación</div>' +
@@ -558,7 +571,7 @@ function mostrarForm(ofertaId, datos, tipo) {
       '<div id="sol-wrap" style="display:none">' + htmlCliente('sol', 'Solicitante') + '</div>' +
     '</div>' +
     '<div class="sec-label">Normas aplicables</div>' +
-    '<div class="form-card">' + normasHtml + '</div>' +
+    '<div class="form-card" onchange="pintarPanelTarifa()">' + normasHtml + '</div>' +
     '<div class="sec-label">Memoria económica</div>' +
     '<div class="form-card"><div class="partidas-wrap"><table class="partidas-table">' +
       '<thead><tr><th>Concepto</th><th style="text-align:right">€/ud.</th><th style="text-align:right">Uds.</th><th style="text-align:right">Subtotal</th></tr></thead>' +
@@ -566,6 +579,7 @@ function mostrarForm(ofertaId, datos, tipo) {
       '<div style="padding:8px 14px"><button type="button" class="btn-sec" onclick="anadirConcepto()">+ Añadir concepto</button></div>' +
       '<div class="nota-campo" id="juegosPrecargados" style="padding:0 14px 6px;display:none"></div>' +
       '<div class="nota-campo" style="padding:0 14px 10px">En el PDF solo salen las partidas con importe.</div></div>' +
+    '<div class="form-card" id="panelTarifa"></div>' +
     '<div class="form-card">' +
       '<div class="form-field"><label>Descuento (€)</label>' +
         '<input type="number" id="fDescuento" min="0" step="0.01" value="' + (descuento || 0) + '" oninput="recalc()"></div>' +
@@ -586,6 +600,7 @@ function mostrarForm(ofertaId, datos, tipo) {
   pintarInstExtra();
   sincronizarFilasInst();
   rellenarClientesOferta(datos);
+  pintarPanelTarifa();
   recalc();
 }
 
@@ -821,6 +836,7 @@ function deshacerPrecarga() {
   ponerSolicitante(true);
   // Las otras instalaciones de una oferta conjunta van con la principal: se quitan también.
   instExtra = [];
+  tarifaSel = {};
   sincronizarFilasInst();
   var ud0 = primeraUd();
   if (ud0) { ud0.value = 0; recalc(); }
@@ -898,6 +914,7 @@ function alCambiarConjunto() {
   pintarInstExtra();
   sincronizarFilasInst();
   refrescarJuegos();
+  pintarPanelTarifa();
 }
 // Una fila «Inspección técnica… – <instalación>» por instalación si la oferta es conjunta (se
 // conservan precio y unidades de las que ya estaban); si no, la fila normal de siempre.
@@ -966,11 +983,13 @@ function juegosDe(instalacionId) {
 }
 function refrescarJuegos() {
   var ids = idsOferta();
-  if (!ids.length) { pintarJuegosPrecargados(); return; }
+  if (!ids.length) { pintarJuegosPrecargados(); pintarPanelTarifa(); return; }
   Promise.all(ids.map(juegosDe)).then(function(listas) {
     // Respuesta tardía de una selección que ya cambió: se ignora.
     if (idsOferta().join() !== ids.join()) return;
     pintarJuegosPrecargados(ids, listas);
+    ids.forEach(function(id, k) { juegosRes[id] = listas[k]; });
+    pintarPanelTarifa();
     // Una sola instalación y oferta nueva: la suma de juegos a "Unidades" de la primera partida.
     var ud0 = primeraUd();
     if (ids.length === 1 && !editId && ud0 && (!ud0.value || parseFloat(ud0.value) === 0)) {
@@ -996,6 +1015,161 @@ function pintarJuegosPrecargados(ids, listas) {
   el.style.display = lineas.length ? '' : 'none';
   el.style.whiteSpace = 'pre-line';
   el.textContent = lineas.join('\n');
+}
+
+// ─── TARIFA (módulo tarifas.js, config/tarifas) ────────────────────────────
+// Recuadro bajo la memoria económica: por cada norma marcada que tenga tarifa (y por cada
+// instalación si la oferta es conjunta), las unidades (juegos precargados de la última
+// inspección) o el tamaño, y el cálculo. «Aplicar tarifa» lo lleva a las partidas:
+//   una instalación → «Inspección técnica…» = suma de mínimos/precios; «Ensayos técnicos…» =
+//                     unidades por encima de las incluidas × €/unidad del tramo;
+//   conjunta        → la línea de cada instalación = su total.
+// Las partidas siguen siendo editables; si quedan por debajo del mínimo, aviso (no bloquea).
+var tarifas = null;
+var tarifaSel = {};   // 'instalacionId|norma' → {incluir, unidades, opcion, opcionNombre}
+var juegosRes = {};   // instalacionId → [{alcance, juegos, fecha}] ya resueltos
+function normasMarcadas() {
+  var out = [];
+  NORMAS.forEach(function(n, i) { var cb = document.getElementById('norma-' + i); if (cb && cb.checked) out.push(n); });
+  return out;
+}
+function filasTarifa() {
+  if (!tarifas || formTipo !== 'inspeccion') return [];
+  var ids = idsOferta(), conj = ids.length > 1, filas = [];
+  if (!ids.length) ids = [''];
+  ids.forEach(function(id) {
+    var inst = id ? instPorId(id) : null;
+    normasMarcadas().forEach(function(n) {
+      var sv = Tarifas.servicioDeNorma(tarifas, n.ref);
+      if (!sv || sv.modo === 'gastos') return;
+      var key = id + '|' + n.ref, sel = tarifaSel[key];
+      if (!sel) {
+        // Por defecto: en una conjunta, cada norma solo en las instalaciones que tienen su alcance.
+        var tiene = !conj || (n.alcanceApp && inst && (inst.alcances || []).indexOf(n.alcanceApp) >= 0);
+        sel = tarifaSel[key] = { incluir: !!tiene, unidades: 0, opcion: 0, auto: true };
+      }
+      // Unidades = juegos de la última inspección, mientras nadie las cambie a mano (los juegos
+      // llegan después de pintar el recuadro por primera vez).
+      if (sel.auto) sel.unidades = ((juegosRes[id] || []).filter(function(x) { return x.alcance === n.alcanceApp; })[0] || {}).juegos || 0;
+      if (sel.opcionNombre !== undefined && sv.opciones) {   // al editar: la opción guardada por nombre
+        var k = sv.opciones.map(function(o) { return o.nombre; }).indexOf(sel.opcionNombre);
+        sel.opcion = k >= 0 ? k : 0; delete sel.opcionNombre;
+      }
+      filas.push({ key: key, id: id, inst: inst, norma: n, sv: sv, sel: sel, res: sel.incluir ? Tarifas.calcular(tarifas, sv, sel) : null });
+    });
+  });
+  return filas;
+}
+function htmlFilaTarifa(f, conj) {
+  var sv = f.sv, conUd = sv.modo === 'tramos' || (sv.modo === 'precio' && sv.porUnidad);
+  var ops = sv.modo === 'precio' && (sv.opciones || []).length > 1 ? '<select class="tf-op" data-key="' + escHtml(f.key) + '" onchange="cambioTarifa(this)">' +
+    sv.opciones.map(function(o, k) { return '<option value="' + k + '"' + (k === +f.sel.opcion ? ' selected' : '') + '>' + escHtml(o.nombre) + ' · ' + Tarifas.fmt(o.precio) + '</option>'; }).join('') + '</select>' : '';
+  return '<div class="tf-fila' + (f.sel.incluir ? '' : ' tf-off') + '">' +
+    (conj ? '<label class="chk-inline"><input type="checkbox" class="tf-inc" data-key="' + escHtml(f.key) + '"' + (f.sel.incluir ? ' checked' : '') + ' onchange="cambioTarifa(this)"></label>' : '') +
+    '<span class="tf-serv">' + escHtml(sv.label) + '</span>' +
+    (conUd ? '<input type="number" min="0" step="1" class="inp-num tf-ud" data-key="' + escHtml(f.key) + '" value="' + (f.sel.unidades || 0) + '" oninput="cambioTarifa(this)"> <span class="tf-u">' + escHtml(Tarifas.plural(sv.unidad || 'unidad', 2)) + '</span>' : '') +
+    ops +
+    '<span class="tf-det" data-key="' + escHtml(f.key) + '">' + escHtml(sv.modo === 'manual' ? (sv.texto || 'Precio a mano') : (f.res ? f.res.detalle : '')) + '</span></div>';
+}
+function pintarPanelTarifa() {
+  var el = document.getElementById('panelTarifa');
+  if (!el) return;
+  if (formTipo !== 'inspeccion') { el.style.display = 'none'; return; }
+  el.style.display = '';
+  var enlace = '<a href="admin-tarifas.html" target="_blank" style="font-size:11px">Ver tarifas</a>';
+  if (!tarifas) { el.innerHTML = '<div class="form-field"><label>Tarifa ' + enlace + '</label><div class="nota-campo">No hay tarifas configuradas todavía.</div></div>'; recalc(); return; }
+  var filas = filasTarifa(), conj = esConjunta();
+  var cuerpo;
+  if (!filas.length) cuerpo = '<div class="nota-campo">Marca las normas aplicables para ver su tarifa.</div>';
+  else if (!conj) cuerpo = filas.map(function(f) { return htmlFilaTarifa(f, false); }).join('');
+  else cuerpo = idsOferta().map(function(id) {
+    var fs = filas.filter(function(f) { return f.id === id; });
+    return '<div class="tf-inst">' + escHtml((instPorId(id) || {}).nombre || id) + '</div>' + fs.map(function(f) { return htmlFilaTarifa(f, true); }).join('');
+  }).join('');
+  var gs = Tarifas.gastos(tarifas);
+  el.innerHTML = '<div class="form-field"><label>Tarifa ' + enlace + '</label>' + cuerpo +
+    (filas.some(function(f) { return f.res; }) ? '<button type="button" class="btn-sec" style="margin-top:8px" onclick="aplicarTarifa()">Aplicar tarifa a la memoria económica</button>' : '') +
+    (gs.length ? '<div class="nota-campo" style="margin-top:8px">Gastos de referencia: ' + gs.map(function(g, k) {
+      return escHtml(g.concepto) + ' ' + Tarifas.fmt(g.precio) + (g.unidad ? '/' + escHtml(g.unidad) : '') +
+        (g.partida ? ' <a href="#" onclick="usarGasto(' + k + ');return false">Usar</a>' : '');
+    }).join(' · ') + '</div>' : '') + '</div>';
+  recalc();
+}
+window.cambioTarifa = function(inp) {
+  var key = inp.getAttribute('data-key'), sel = tarifaSel[key];
+  if (!sel) return;
+  if (inp.classList.contains('tf-ud')) {
+    sel.unidades = parseFloat(inp.value) || 0;
+    sel.auto = false;
+    // Solo el texto del cálculo (repintar haría perder el foco al escribir)
+    var f = filasTarifa().filter(function(x) { return x.key === key; })[0];
+    var det = document.querySelector('.tf-det[data-key="' + (window.CSS && CSS.escape ? CSS.escape(key) : key) + '"]');
+    if (f && det) det.textContent = f.res ? f.res.detalle : '';
+    return;
+  }
+  if (inp.classList.contains('tf-op')) sel.opcion = +inp.value;
+  if (inp.classList.contains('tf-inc')) sel.incluir = inp.checked;
+  pintarPanelTarifa();
+};
+function filaFija(concepto) {
+  return [].filter.call(document.querySelectorAll('#tbPartidas tr.fila-partida:not(.fila-inst):not(.extra)'), function(tr) {
+    return tr.querySelector('.concepto-fijo').textContent === concepto;
+  })[0] || null;
+}
+function ponerPartida(tr, cu, ud) {
+  if (!tr) return;
+  tr.querySelector('.inp-cu').value = Math.round(cu * 100) / 100;
+  tr.querySelector('.inp-ud').value = ud;
+}
+window.aplicarTarifa = function() {
+  var filas = filasTarifa().filter(function(f) { return f.res; });
+  if (!filas.length) return;
+  var ensayos = filaFija(PARTIDAS[1]);
+  if (esConjunta()) {
+    document.querySelectorAll('#tbPartidas tr.fila-inst').forEach(function(tr) {
+      var id = tr.getAttribute('data-inst');
+      var tot = filas.filter(function(f) { return f.id === id; }).reduce(function(s, f) { return s + f.res.total; }, 0);
+      ponerPartida(tr, tot, tot ? 1 : 0);
+    });
+    ponerPartida(ensayos, 0, 0);
+  } else {
+    ponerPartida(filaNormal(), filas.reduce(function(s, f) { return s + f.res.base; }, 0), 1);
+    var exc = filas.filter(function(f) { return f.res.exceso.unidades > 0; });
+    if (exc.length === 1) ponerPartida(ensayos, exc[0].res.exceso.precio, exc[0].res.exceso.unidades);
+    else if (exc.length > 1) ponerPartida(ensayos, exc.reduce(function(s, f) { return s + f.res.exceso.unidades * f.res.exceso.precio; }, 0), 1);
+    else ponerPartida(ensayos, 0, 0);
+  }
+  recalc();
+  showToast('Tarifa aplicada: revisa las partidas');
+};
+window.usarGasto = function(k) {
+  var g = Tarifas.gastos(tarifas)[k], tr = g && filaFija(g.partida);
+  if (!tr) { showToast('No hay partida «' + (g ? g.partida : '') + '»'); return; }
+  tr.querySelector('.inp-cu').value = g.precio;
+  tr.querySelector('.inp-ud').focus();
+  recalc();
+};
+// Aviso (no bloquea) si lo ofertado por instalación queda por debajo del mínimo de la tarifa.
+function avisoMinimoHtml() {
+  if (!tarifas || !tarifas.minimo || formTipo !== 'inspeccion') return '';
+  function imp(tr) { return tr ? (parseFloat(tr.querySelector('.inp-cu').value) || 0) * (parseFloat(tr.querySelector('.inp-ud').value) || 0) : 0; }
+  var bajos = [];
+  if (esConjunta()) document.querySelectorAll('#tbPartidas tr.fila-inst').forEach(function(tr) {
+    var v = imp(tr);
+    if (v > 0 && v < tarifas.minimo) bajos.push((instPorId(tr.getAttribute('data-inst')) || {}).nombre || '');
+  });
+  else { var v = imp(filaNormal()); if (v > 0 && v < tarifas.minimo) bajos.push(''); }
+  if (!bajos.length) return '';
+  return '<div class="aviso-campo" style="margin-top:8px">Por debajo del mínimo de la tarifa (' + Tarifas.fmt(tarifas.minimo) + ')' +
+    (bajos[0] ? ': ' + escHtml(bajos.join(', ')) : '') + '.</div>';
+}
+function leerTarifaCalculo() {
+  return filasTarifa().filter(function(f) { return f.sel.incluir; }).map(function(f) {
+    var r = { instalacionId: f.id, norma: f.norma.ref, servicio: f.sv.label, total: f.res ? f.res.total : null };
+    if (f.sv.modo === 'tramos' || f.sv.porUnidad) r.unidades = f.sel.unidades || 0;
+    if (f.sv.modo === 'precio' && (f.sv.opciones || []).length > 1) r.opcion = (f.sv.opciones[+f.sel.opcion] || {}).nombre || '';
+    return r;
+  });
 }
 
 // Partidas del formulario: las fijas (PARTIDAS) y las añadidas a mano (extra).
@@ -1037,7 +1211,8 @@ function recalc() {
         '<div class="tot-row bold"><span>Total tras descuento</span><span>' + fmtEur(trasDes) + '</span></div>'
       : '') +
     '<div class="tot-row"><span>IVA (21%)</span><span>' + fmtEur(iva) + '</span></div>' +
-    '<div class="tot-row tot-iva"><span>TOTAL (con IVA)</span><span>' + fmtEur(conIva) + '</span></div>';
+    '<div class="tot-row tot-iva"><span>TOTAL (con IVA)</span><span>' + fmtEur(conIva) + '</span></div>' +
+    avisoMinimoHtml();
 }
 
 // Cliente elegido → {id, nombre, cif}. Si es nuevo, se crea; si ya existe uno con el mismo
@@ -1134,6 +1309,9 @@ function guardarOferta() {
       // Oferta conjunta: todas sus instalaciones, la principal la primera ([] si es de una sola).
       instalaciones: conjunta.map(function(id) { var i = instPorId(id) || {}; return { id: id, nombre: i.nombre || '', codigo: i.codigo || '' }; }),
       normas: normas, normaOtras: normaOtras, partidas: partidas, descuento: desc, exclusiones: exclusiones,
+      // Cálculo de tarifa del panel (juegos/tamaño por instalación y norma): lo que se ofertó,
+      // para compararlo luego con lo inspeccionado.
+      tarifaCalculo: P ? [] : leerTarifaCalculo(),
       totalSinIVA: total, totalTrasDescuento: trasDes, ivaImporte: iva, totalConIVA: trasDes + iva
     };
     if (datosProy) Object.assign(datosComunes, datosProy);

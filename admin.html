@@ -144,6 +144,7 @@
     if (esAdmin) {
       html +=
         card('empresa',  '&#127970;', 'Empresa y Director', 'Datos de empresa, director técnico y alcances disponibles', 'admin-empresa.html') +
+        card('tarifas',  '&#128182;', 'Tarifas', 'Precios de inspección: los usan las ofertas y los muestra la web', 'admin-tarifas.html') +
         card('config',   '&#9881;',   'Configuración', 'ENAC por alcance, número de acreditación y parámetros globales', null);
     }
     if (veCambios) {
@@ -384,6 +385,10 @@
 
   function cargarContadores() {
     setBadge('config', '&#9881;', 'off');
+    db.collection('config').doc('tarifas').get().then(function(snap) {
+      var n = snap.exists ? (snap.data().servicios || []).length : 0;
+      setBadge('tarifas', n ? n + ' servicio' + (n !== 1 ? 's' : '') : 'Sin tarifas', n ? 'ok' : 'warn');
+    }).catch(function() { setBadge('tarifas', '···', 'loading'); });
     db.collection('clientes').where('activo', '==', true).get().then(function(snap) {
       setBadge('clientes', snap.size + ' activo' + (snap.size !== 1 ? 's' : ''), 'ok');
     }).catch(function() { setBadge('clientes', '···', 'loading'); });
