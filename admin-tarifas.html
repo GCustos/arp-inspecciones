@@ -49,7 +49,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="utils.js?v=6"></script>
-<script src="tarifas.js?v=1"></script>
+<script src="tarifas.js?v=2"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -122,7 +122,8 @@
         }).join('') +
         '<button type="button" class="btn-sec" onclick="releer();(T.servicios[' + i + '].opciones=T.servicios[' + i + '].opciones||[]).push({nombre:\'\',precio:0});pintar()">+ Precio / tamaño</button></div>';
     } else if (s.modo === 'manual') {
-      h += '<div class="sub"><div class="fila"><label>Texto en lugar del precio</label><input type="text" class="s-texto" style="flex:1" value="' + attr(s.texto) + '" placeholder="Según instalación"></div></div>';
+      h += '<div class="sub"><div class="fila"><label>Texto en lugar del precio</label><input type="text" class="s-texto" style="flex:1" value="' + attr(s.texto) + '" placeholder="Según instalación / A consultar"></div>' +
+        '<div class="fila"><label class="chk"><input type="checkbox" class="s-conmin"' + (s.conMinimo ? ' checked' : '') + '> Con precio mínimo (se publica y se oferta el mínimo general; el resto, con este texto)</label></div></div>';
     } else if (s.modo === 'gastos') {
       h += '<div class="sub"><div class="sub-tit">Gastos (en la oferta se aplican a mano a su partida)</div>' +
         (s.gastos || []).map(function(g, k) {
@@ -186,6 +187,7 @@
       if (q('.s-incluidos')) s.incluidos = n(q('.s-incluidos')) || 0;
       if (q('.s-porud')) s.porUnidad = q('.s-porud').checked;
       if (q('.s-texto')) s.texto = q('.s-texto').value.trim();
+      if (q('.s-conmin')) s.conMinimo = q('.s-conmin').checked;
       if (s.modo === 'tramos') s.tramos = [].map.call(el.querySelectorAll('.tramo'), function(f) { return { hasta: n(f.querySelector('.t-hasta')), precio: n(f.querySelector('.t-precio')) || 0 }; });
       if (s.modo === 'precio') s.opciones = [].map.call(el.querySelectorAll('.opcion'), function(f) { return { nombre: f.querySelector('.o-nombre').value.trim(), precio: n(f.querySelector('.o-precio')) || 0 }; });
       if (s.modo === 'gastos') s.gastos = [].map.call(el.querySelectorAll('.gasto'), function(f) {

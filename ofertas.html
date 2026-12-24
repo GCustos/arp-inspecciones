@@ -126,7 +126,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
 <script src="utils.js?v=6"></script>
-<script src="tarifas.js?v=1"></script>
+<script src="tarifas.js?v=2"></script>
 <script src="logo.js"></script>
 <script>
 if (!firebase.apps.length) {
@@ -1069,7 +1069,7 @@ function htmlFilaTarifa(f, conj) {
     '<span class="tf-serv">' + escHtml(sv.label) + '</span>' +
     (conUd ? '<input type="number" min="0" step="1" class="inp-num tf-ud" data-key="' + escHtml(f.key) + '" value="' + (f.sel.unidades || 0) + '" oninput="cambioTarifa(this)"> <span class="tf-u">' + escHtml(Tarifas.plural(sv.unidad || 'unidad', 2)) + '</span>' : '') +
     ops +
-    '<span class="tf-det" data-key="' + escHtml(f.key) + '">' + escHtml(sv.modo === 'manual' ? (sv.texto || 'Precio a mano') : (f.res ? f.res.detalle : '')) + '</span></div>';
+    '<span class="tf-det" data-key="' + escHtml(f.key) + '">' + escHtml(f.res ? f.res.detalle : (sv.modo === 'manual' ? (sv.texto || 'Precio a mano') : '')) + '</span></div>';
 }
 function pintarPanelTarifa() {
   var el = document.getElementById('panelTarifa');

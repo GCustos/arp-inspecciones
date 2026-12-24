@@ -15,8 +15,9 @@
  *     unidad: 'juego', incluidos: 15, tramos: [{ hasta: 24, precio: 27 }, { hasta: null, precio: 22 }],
  *     // precio: uno fijo o por tamaño (lo elige la persona); porUnidad → × nº de unidades
  *     opciones: [{ nombre: 'Pequeño', precio: 400 }], porUnidad: false,
- *     // manual: sin precio fijo («Según instalación»)
- *     texto: '',
+ *     // manual: sin precio fijo («Según instalación», «A consultar»); conMinimo → se publica y
+ *     // se oferta el mínimo general y el resto queda a consultar
+ *     texto: '', conMinimo: false,
  *     // gastos: de referencia para las partidas de viaje (se aplican a mano)
  *     gastos: [{ concepto: 'Dietas', precio: 30, unidad: 'día', partida: 'Dietas y Alojamiento' }]
  *   }],
@@ -89,6 +90,10 @@ var Tarifas = (function () {
           (exc ? ' + ' + exc + ' × ' + fmt(p) : '') + ' = ' + fmt(minimo + exc * p)
       };
     }
+    if (s.modo === 'manual' && s.conMinimo) {
+      return { base: minimo, exceso: { unidades: 0, precio: 0 }, total: minimo, bajoMinimo: false,
+               detalle: 'Mínimo ' + fmt(minimo) + '; el resto, ' + (s.texto || 'a consultar').toLowerCase() };
+    }
     if (s.modo === 'precio') {
       var ops = s.opciones || [], op = ops[num(opts.opcion)] || ops[0];
       if (!op) return null;
@@ -125,7 +130,10 @@ var Tarifas = (function () {
       var algunoBajo = (s.opciones || []).some(function (op) { return s.porUnidad || num(op.precio) < minimo; });
       if (minimo && algunoBajo) it.push(item('Precio mínimo', fmt(minimo), 'sin desplazamiento ni dietas'));
     } else if (s.modo === 'manual') {
-      it.push(item(s.label, s.texto || 'A consultar', ''));
+      if (s.conMinimo) {
+        it.push(item('Precio mínimo', fmt(minimo), 'sin desplazamiento ni dietas'));
+        it.push(item('Resto', s.texto || 'A consultar', ''));
+      } else it.push(item(s.label, s.texto || 'A consultar', ''));
     } else if (s.modo === 'gastos') {
       (s.gastos || []).forEach(function (g) { it.push(item(g.concepto, fmt(g.precio), g.unidad ? 'por ' + g.unidad : '')); });
     }
