@@ -95,6 +95,26 @@
     .btn-ok{flex:1;padding:11px;background:var(--green);color:white;border:none;border-radius:10px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
     .btn-del{flex:1;padding:11px;background:white;color:var(--red);border:1.5px solid var(--red);border-radius:10px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
     .btn-pdf{flex:1;padding:11px;background:var(--dark);color:white;border:none;border-radius:10px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
+    /* líneas de inspección de una oferta aceptada */
+    .ln{padding:10px 14px;border-top:1px solid var(--border)}
+    .ln:first-child{border-top:none}
+    .ln-atrasada{background:#FFF5F5}
+    .ln-cab{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+    .ln-nombre{font-weight:700;font-size:13px;margin-right:auto}
+    .ln-estado{font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:var(--surf);color:var(--muted)}
+    .ln-asignada{background:#E3F2FD;color:var(--blue)}
+    .ln-en_curso{background:#FFF3E0;color:#E65100}
+    .ln-completada{background:#E8F5E9;color:var(--green)}
+    .ln-borrada,.ln-tarde{background:#FFEBEE;color:var(--red)}
+    .ln-pie{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+    .ln-mes{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px}
+    .ln-mes input{padding:5px 8px;border:1.5px solid var(--border);border-radius:8px;font-family:inherit;font-size:12px}
+    .ln-acc{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:flex-end}
+    .ln-btn{flex:none;padding:7px 14px;font-size:12px;text-decoration:none;display:inline-block;text-align:center}
+    .ln-cand{font-size:12px;color:var(--text);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .ln-tarjeta .ln{border-top:1px solid var(--border)}
+    .ln-oferta{padding:10px 14px 0;font-size:12px;color:var(--muted);cursor:pointer}
+    .ln-oferta .oferta-num{display:inline;font-size:12px}
     /* detalle */
     .det-block{padding:14px}
     .det-label{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px}
@@ -127,7 +147,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
 <script src="utils.js?v=6"></script>
 <script src="tarifas.js?v=2"></script>
-<script src="ofertas-comun.js?v=1"></script>
+<script src="ofertas-comun.js?v=2"></script>
 <script src="logo.js"></script>
 <script>
 if (!firebase.apps.length) {
@@ -251,13 +271,13 @@ initAuth({
       rol:       ud.rol
     };
     cargarClientes();
-    var instListas = cargarInstalaciones();
+    instalacionesListas = cargarInstalaciones();
     cargarCatalogo();
     Tarifas.cargar(db).then(function(t) { tarifas = t; pintarPanelTarifa(); });
     // ofertas.html?id=… abre directamente esa oferta (enlaces desde oficina y otras páginas).
     // Espera a las instalaciones: el detalle las usa para los alcances de cada una.
     var idUrl = new URLSearchParams(location.search).get('id');
-    if (idUrl) instListas.then(function() { mostrarDetalle(idUrl); });
+    if (idUrl) instalacionesListas.then(function() { mostrarDetalle(idUrl); });
     else cargarOfertas();
   }
 });
@@ -265,7 +285,7 @@ initAuth({
 // ─── NAVEGACIÓN ─────────────────────────────────────────────────────────────
 
 function handleBack() {
-  if (vistaActual === 'form' || vistaActual === 'detalle' || vistaActual === 'catalogo') {
+  if (vistaActual === 'form' || vistaActual === 'detalle' || vistaActual === 'catalogo' || vistaActual === 'pendientes') {
     mostrarLista();
   } else {
     location.href = 'index.html';
@@ -300,12 +320,18 @@ function cargarClientes() {
 
 var ofertasCache  = [];
 var filtroEstado  = null; // null = todas
+var instalacionesListas = Promise.resolve(); // se sustituye al cargar las instalaciones
+
+function leerOfertas() {
+  return db.collection('ofertas').orderBy('fechaCreacion', 'desc').get().then(function(snap) {
+    ofertasCache = [];
+    snap.forEach(function(d) { ofertasCache.push(Object.assign({ id: d.id }, d.data())); });
+  });
+}
 
 function cargarOfertas() {
   document.getElementById('content').innerHTML = '<div class="spinner"></div>';
-  db.collection('ofertas').orderBy('fechaCreacion', 'desc').get().then(function(snap) {
-    ofertasCache = [];
-    snap.forEach(function(d) { ofertasCache.push(Object.assign({ id: d.id }, d.data())); });
+  leerOfertas().then(function() {
     renderListaOfertas();
   }).catch(function() {
     document.getElementById('content').innerHTML = '<div class="empty-state">Error al cargar ofertas.</div>';
@@ -330,7 +356,8 @@ function renderListaOfertas() {
     TIPOS.map(function(t) {
       return '<button class="filtro-btn' + (filtroTipo === t[0] ? ' active' : '') + '" onclick="setFiltroTipo(' + (t[0] ? '\'' + t[0] + '\'' : 'null') + ')">' + t[1] + '</button>';
     }).join('') +
-    '<button class="filtro-btn" style="margin-left:auto" onclick="location.href=\'admin-tarifas.html\'">Tarifas</button>' +
+    '<button class="filtro-btn" style="margin-left:auto" onclick="mostrarPendientes()" title="Inspecciones de las ofertas aceptadas">Inspecciones pendientes</button>' +
+    '<button class="filtro-btn" onclick="location.href=\'admin-tarifas.html\'">Tarifas</button>' +
     (puedeEditarCatalogo() ? '<button class="filtro-btn" onclick="mostrarCatalogo()">Catálogo de proyectos</button>' : '') +
   '</div>' +
   '<input type="search" id="buscarOferta" class="buscar-oferta" placeholder="Buscar por cliente, instalación, nº de oferta, alcance…" autocomplete="off" value="' + escHtml(filtroQ) + '" oninput="filtroQ=this.value;pintarListaOfertas()">';
@@ -1429,36 +1456,13 @@ function renderDetalle(id, o) {
       '</div>';
   }
 
-  // Crear inspección(es): solo con la oferta aceptada — por cada alcance marcado, o ya se
-  // generó (se ve el enlace a su resultado) o se puede crear ahora (lleva a
-  // nueva-inspeccion.html con instalación/alcance ya preseleccionados, que es donde de
-  // verdad se elige fecha e inspector con el formulario que ya existe y está probado).
+  // Inspecciones de la oferta aceptada: una línea por instalación × alcance con su estado,
+  // mes previsto y acción (asignar / enlazar / ver). Se rellena al leer las inspecciones.
   var crearInspHtml = '';
   if (o.estado === 'aceptada' && o.instalacionId && o.alcances && o.alcances.length) {
-    var creadas = o.inspeccionesCreadas || [];
-    var lista = instalacionesDeOferta(o), conj = lista.length > 1;
-    var filasAlcance = lista.map(function(it) {
-      // Alcances de cada instalación: los de la oferta que tiene esa instalación (si no se
-      // sabe, todos los de la oferta).
-      var suyos = ((instalaciones.find(function(x) { return x.id === it.id; }) || {}).alcances || []);
-      var alcs = o.alcances.filter(function(a) { return suyos.indexOf(a) >= 0; });
-      if (!alcs.length) alcs = o.alcances;
-      return alcs.map(function(a) {
-        // inspeccionesCreadas sin instalacionId (anteriores a las ofertas conjuntas) son de la principal.
-        var ya = creadas.filter(function(c) { return c.alcance === a && (c.instalacionId || o.instalacionId) === it.id; });
-        var etiqueta = (conj ? it.nombre + ' · ' : '') + a;
-        if (ya.length) {
-          return '<div class="btn-row" style="margin-top:6px">' +
-            '<a class="btn-sec" style="text-decoration:none;text-align:center;flex:1" href="resultado.html?id=' + escHtml(ya[ya.length-1].inspeccionId) + '">' + escHtml(etiqueta) + ' — Ver inspección</a>' +
-          '</div>';
-        }
-        var url = 'nueva-inspeccion.html?instalacionId=' + encodeURIComponent(it.id) + '&alcance=' + encodeURIComponent(a) + '&ofertaId=' + encodeURIComponent(id);
-        return '<div class="btn-row" style="margin-top:6px">' +
-          '<a class="btn-ok" style="text-decoration:none;text-align:center;flex:1" href="' + url + '">Crear inspección ' + escHtml(etiqueta) + '</a>' +
-        '</div>';
-      }).join('');
-    }).join('');
-    crearInspHtml = '<div class="sec-label">Inspecciones</div><div class="form-card">' + filasAlcance + '</div>';
+    crearInspHtml = '<div class="sec-label">Inspecciones</div><div class="form-card" id="lineasOferta"><div class="spinner"></div></div>';
+    datosLineas([o]).then(function(ctx) { pintarLineasOferta(id, o, ctx); })
+      .catch(function(e) { var c = document.getElementById('lineasOferta'); if (c) c.innerHTML = '<div class="empty-state">No se pudieron leer las inspecciones: ' + escHtml(e.message) + '</div>'; });
   }
 
   document.getElementById('content').innerHTML =
@@ -1512,6 +1516,167 @@ function problemaParaEnviar(o) {
   return '';
 }
 
+// ─── INSPECCIONES DE OFERTAS ACEPTADAS (líneas) ─────────────────────────────
+// Lógica en ofertas-comun.js (Ofertas.lineas); aquí se leen los datos y se pinta.
+// Asignar (crear la inspección con inspector y fecha) solo admin/director: oficina no puede
+// crear inspecciones (firestore.rules). Enlazar y el mes previsto, todos los de esta página.
+function puedeAsignar() { return !!usuarioActual && ['admin', 'director'].indexOf(usuarioActual.rol) >= 0; }
+
+// Solo los campos que hacen falta (las inspecciones traen circuitos y juegos, que pesan).
+function resumenInsp(d) {
+  var x = d.data();
+  return { id: d.id, instalacionId: x.instalacionId || '', tipoAlcance: x.tipoAlcance || '', estado: x.estado || '',
+    fechaInspeccion: x.fechaInspeccion || '', fechaCreacion: x.fechaCreacion || null, nRegistro: x.nRegistro || '',
+    inspectorNombre: x.inspectorNombre || '', inspector2Nombre: x.inspector2Nombre || '' };
+}
+
+// Inspecciones de las instalaciones de estas ofertas (y las enlazadas, aunque no estén ahí),
+// más lo que necesita Ofertas.lineas. Promise<ctx>.
+function datosLineas(ofertas) {
+  return Promise.all([ofertasCache.length ? null : leerOfertas(), instalacionesListas]).then(function() {
+    var ids = {}, enl = {};
+    ofertas.forEach(function(o) {
+      instalacionesDeOferta(o).forEach(function(i) { ids[i.id] = true; });
+      (o.inspeccionesCreadas || []).forEach(function(c) { if (c.inspeccionId) enl[c.inspeccionId] = true; });
+    });
+    var lista = Object.keys(ids), consultas = [];
+    for (var k = 0; k < lista.length; k += 10)   // «in» admite 10 valores por consulta
+      consultas.push(db.collection('inspecciones').where('instalacionId', 'in', lista.slice(k, k + 10)).get());
+    return Promise.all(consultas).then(function(snaps) {
+      var m = {};
+      snaps.forEach(function(sn) { sn.forEach(function(d) { m[d.id] = resumenInsp(d); }); });
+      var faltan = Object.keys(enl).filter(function(x) { return !m[x]; });
+      return Promise.all(faltan.map(function(x) { return db.collection('inspecciones').doc(x).get(); })).then(function(ds) {
+        ds.forEach(function(d) { if (d.exists) m[d.id] = resumenInsp(d); });
+        return {
+          inspecciones: Object.keys(m).map(function(x) { return m[x]; }),
+          alcancesDe: function(id) { return (instPorId(id) || {}).alcances || []; },
+          enlazadas: Ofertas.inspeccionesEnlazadas(ofertasCache)
+        };
+      });
+    });
+  });
+}
+
+function htmlLinea(l, o, conNombre) {
+  var hoyMes = hoyLocalISO().slice(0, 7);
+  var etiqueta = (conNombre ? l.nombre + ' · ' : '') + l.alcance;
+  var i = l.inspeccion;
+  var quien = i ? [[i.inspectorNombre, i.inspector2Nombre].filter(Boolean).join(' + '), fmtFecha(i.fechaInspeccion)].filter(Boolean).join(' · ') : '';
+  var atrasada = Ofertas.lineaAtrasada(l, hoyMes);
+  var args = '\'' + o.id + '\',\'' + escHtml(l.clave) + '\'';
+  var accion = '';
+  if (l.inspeccion) {
+    accion = '<a class="btn-sec ln-btn" href="resultado.html?id=' + encodeURIComponent(l.inspeccionId) + '">Ver inspección</a>';
+  } else {
+    if (l.candidata) {
+      var c = l.candidata;
+      accion += '<div class="ln-cand">Posible inspección: <b>' + escHtml(c.nRegistro || c.tipoAlcance) + '</b>' +
+        (c.fechaInspeccion ? ' · ' + escHtml(fmtFecha(c.fechaInspeccion)) : '') + (c.inspectorNombre ? ' · ' + escHtml(c.inspectorNombre) : '') +
+        ' <button type="button" class="btn-sec ln-btn" onclick="enlazarInspeccion(' + args + ',\'' + c.id + '\')">Enlazar</button></div>';
+    }
+    if (puedeAsignar()) {
+      var url = 'nueva-inspeccion.html?instalacionId=' + encodeURIComponent(l.instalacionId) + '&alcance=' + encodeURIComponent(l.alcance) + '&ofertaId=' + encodeURIComponent(o.id);
+      accion += '<a class="btn-ok ln-btn" href="' + url + '">Asignar inspección</a>';
+    } else {
+      accion += '<span class="nota-campo">La asigna dirección</span>';
+    }
+  }
+  var mes = l.estado === 'completada'
+    ? (l.previsto ? '<span class="nota-campo">Previsto: ' + escHtml(Ofertas.mesTexto(l.previsto)) + '</span>' : '')
+    : '<label class="ln-mes">Mes previsto <input type="month" value="' + escHtml(l.previsto) + '" onchange="cambiarPrevisto(' + args + ',this.value)"></label>';
+  return '<div class="ln' + (atrasada ? ' ln-atrasada' : '') + '">' +
+    '<div class="ln-cab"><span class="ln-nombre">' + escHtml(etiqueta) + '</span>' +
+      '<span class="ln-estado ln-' + l.estado + '">' + escHtml(l.etiqueta) + '</span>' +
+      (atrasada ? '<span class="ln-estado ln-tarde">Atrasada</span>' : '') + '</div>' +
+    (quien ? '<div class="nota-campo">' + escHtml(quien) + '</div>' : '') +
+    '<div class="ln-pie">' + mes + '<div class="ln-acc">' + accion + '</div></div>' +
+  '</div>';
+}
+
+function pintarLineasOferta(id, o, ctx) {
+  var cont = document.getElementById('lineasOferta');
+  if (!cont) return; // ya se salió del detalle
+  var conj = instalacionesDeOferta(o).length > 1;
+  cont.innerHTML = Ofertas.lineas(Object.assign({ id: id }, o), ctx).map(function(l) { return htmlLinea(l, Object.assign({ id: id }, o), conj); }).join('');
+}
+
+function ofertaEnMemoria(id) {
+  return ofertasCache.filter(function(x) { return x.id === id; })[0] || null;
+}
+function repintarTrasCambio(id) {
+  if (vistaActual === 'pendientes') mostrarPendientes(); else mostrarDetalle(id);
+}
+
+// Enlaza a la línea una inspección creada sin pasar por la oferta.
+function enlazarInspeccion(ofertaId, clave, inspeccionId) {
+  var p = clave.split('|'), instId = p[0], alc = p[1];
+  if (!confirm('¿Enlazar esta inspección a la oferta? Quedará como la inspección de ' + alc + ' de esta instalación.')) return;
+  var dato = { alcance: alc, inspeccionId: inspeccionId, instalacionId: instId };
+  db.collection('ofertas').doc(ofertaId).update({
+    inspeccionesCreadas: firebase.firestore.FieldValue.arrayUnion(dato)
+  }).then(function() {
+    var o = ofertaEnMemoria(ofertaId);
+    if (o) o.inspeccionesCreadas = (o.inspeccionesCreadas || []).concat([dato]);
+    showToast('Inspección enlazada');
+    repintarTrasCambio(ofertaId);
+  }).catch(function(e) { showToast('Error: ' + e.message); });
+}
+
+function cambiarPrevisto(ofertaId, clave, valor) {
+  var campo = new firebase.firestore.FieldPath('previsto', clave);
+  db.collection('ofertas').doc(ofertaId).update(campo, valor || firebase.firestore.FieldValue.delete()).then(function() {
+    var o = ofertaEnMemoria(ofertaId);
+    if (o) { o.previsto = Object.assign({}, o.previsto); if (valor) o.previsto[clave] = valor; else delete o.previsto[clave]; }
+    if (ofertaCache && vistaActual === 'detalle') {
+      ofertaCache.previsto = Object.assign({}, ofertaCache.previsto);
+      if (valor) ofertaCache.previsto[clave] = valor; else delete ofertaCache.previsto[clave];
+    }
+    showToast(valor ? 'Previsto para ' + Ofertas.mesTexto(valor) : 'Mes previsto quitado');
+    if (vistaActual === 'pendientes') pintarPendientes();
+  }).catch(function(e) { showToast('Error: ' + e.message); });
+}
+
+// ─── VISTA «INSPECCIONES PENDIENTES» ────────────────────────────────────────
+// Todas las líneas de las ofertas aceptadas, por mes previsto (sin mes al final).
+var pend = null, verCompletadas = false;
+function mostrarPendientes() {
+  vistaActual = 'pendientes';
+  document.getElementById('hdrTitle').textContent = 'Inspecciones pendientes';
+  document.getElementById('btnNueva').style.display = 'none';
+  document.getElementById('content').innerHTML = '<div class="spinner"></div>';
+  leerOfertas().then(function() {
+    var acept = ofertasCache.filter(function(o) { return o.estado === 'aceptada' && !esProyecto(o) && o.instalacionId && (o.alcances || []).length; });
+    return datosLineas(acept).then(function(ctx) { pend = { ofertas: acept, ctx: ctx }; pintarPendientes(); });
+  }).catch(function(e) {
+    document.getElementById('content').innerHTML = '<div class="empty-state">Error al cargar: ' + escHtml(e.message) + '</div>';
+  });
+}
+function pintarPendientes() {
+  if (!pend || vistaActual !== 'pendientes') return;
+  var filas = [];
+  pend.ofertas.forEach(function(o) { Ofertas.lineas(o, pend.ctx).forEach(function(l) { filas.push({ o: o, l: l }); }); });
+  var nComp = filas.filter(function(f) { return f.l.estado === 'completada'; }).length;
+  if (!verCompletadas) filas = filas.filter(function(f) { return f.l.estado !== 'completada'; });
+  var seg = function(o) { return o.fechaCreacion ? o.fechaCreacion.seconds : 0; };
+  filas.sort(function(a, b) {
+    var pa = a.l.previsto || '9999', pb = b.l.previsto || '9999';
+    return pa < pb ? -1 : pa > pb ? 1 : seg(a.o) - seg(b.o);
+  });
+  var html = '<div class="toolbar" style="margin-bottom:12px;flex-wrap:wrap;align-items:center">' +
+    '<span class="nota-campo" style="margin:0">' + filas.length + ' línea' + (filas.length === 1 ? '' : 's') + ' de ' + pend.ofertas.length + ' oferta' + (pend.ofertas.length === 1 ? '' : 's') + ' aceptada' + (pend.ofertas.length === 1 ? '' : 's') + '</span>' +
+    (nComp ? '<label class="chk-inline" style="margin-left:auto"><input type="checkbox"' + (verCompletadas ? ' checked' : '') + ' onchange="verCompletadas=this.checked;pintarPendientes()"> Ver también las completadas (' + nComp + ')</label>' : '') +
+  '</div>';
+  if (!filas.length) html += '<div class="empty-state">No hay inspecciones pendientes de ofertas aceptadas.</div>';
+  html += filas.map(function(f) {
+    return '<div class="form-card ln-tarjeta">' +
+      '<div class="ln-oferta" onclick="mostrarDetalle(\'' + f.o.id + '\')" title="Abrir la oferta"><span class="oferta-num">' + escHtml(f.o.nOferta || '') + '</span> · ' + escHtml(f.o.solicitanteNombre || f.o.clienteNombre || '') + '</div>' +
+      htmlLinea(f.l, f.o, true) +
+    '</div>';
+  }).join('');
+  document.getElementById('content').innerHTML = html;
+}
+
 function cambiarEstado(id, estado) {
   if (estado === 'enviada' && ofertaCache) {
     var prob = problemaParaEnviar(ofertaCache);
@@ -1519,6 +1684,7 @@ function cambiarEstado(id, estado) {
   }
   var upd = { estado: estado };
   if (estado === 'enviada') upd.fechaEnvio = firebase.firestore.FieldValue.serverTimestamp();
+  if (estado === 'aceptada') upd.fechaAceptacion = firebase.firestore.FieldValue.serverTimestamp();
   db.collection('ofertas').doc(id).update(upd).then(function() {
     showToast('Estado actualizado');
     mostrarDetalle(id);

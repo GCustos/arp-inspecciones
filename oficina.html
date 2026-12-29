@@ -31,7 +31,7 @@
     .chk.no{color:var(--border)}
     .vacio{color:var(--border);font-style:italic}
     .lnk-oferta{color:var(--gold);text-decoration:underline;text-underline-offset:2px}
-    .ref-sugerida .lnk-oferta{color:var(--muted);font-style:italic}
+    .ref-sugerida,.ref-sugerida .lnk-oferta{color:var(--muted);font-style:italic}
     .of-app{margin:-4px 0 12px;padding:10px 12px;border:1px dashed var(--gold);border-radius:10px;font-size:12px;line-height:1.5}
     .of-app .lnk-oferta{font-family:monospace;font-weight:700}
     .of-via,.of-det{color:var(--muted)}
@@ -158,7 +158,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="utils.js?v=7"></script>
-<script src="ofertas-comun.js?v=1"></script>
+<script src="ofertas-comun.js?v=2"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -528,7 +528,7 @@
           '<td>' + (res === 'FAVORABLE' ? '<span class="tag-fav">FAV</span>' : res === 'DESFAVORABLE' ? '<span class="tag-des">DES</span>' : '<span style="font-size:10px;color:var(--muted)">' + escHtml(res) + '</span>') + '</td>' +
           '<td style="font-size:11px;color:var(--muted)">' + (cert ? escHtml(cert) : '—') + '</td>' +
           '<td class="sep"><span style="font-family:monospace;font-size:11px">' + celdaOferta(i, sa) + '</span></td>' +
-          '<td style="font-size:12px">' + (sa.ofertaTotal != null && sa.ofertaTotal !== '' ? escHtml(String(sa.ofertaTotal)) + ' &#8364;' : '<span class="vacio">—</span>') + '</td>' +
+          '<td style="font-size:12px">' + celdaTotal(i, sa) + '</td>' +
           '<td style="font-family:monospace;font-size:11px">' + (sa.nFactura ? escHtml(sa.nFactura) : '<span class="vacio">—</span>') + '</td>' +
           '<td><span class="chk ' + (sa.facturaMandada ? 'yes' : 'no') + '">' + (sa.facturaMandada ? '&#10003;' : '&#8212;') + '</span></td>' +
           '<td style="font-size:11px">' + celdaCobro(sa) + '</td>' +
@@ -587,6 +587,14 @@
     var f = ofertaDe(insp);
     if (sa.ofertaRef) return f ? enlaceOferta(f.oferta, sa.ofertaRef) : escHtml(sa.ofertaRef);
     if (f) return '<span class="ref-sugerida" title="Aún sin rellenar: viene de la oferta">' + enlaceOferta(f.oferta, f.oferta.nOferta) + '</span>';
+    return '<span class="vacio">—</span>';
+  }
+
+  // Total: el escrito; si no hay y el expediente sale de una oferta, el previsto en gris.
+  function celdaTotal(insp, sa) {
+    if (sa.ofertaTotal != null && sa.ofertaTotal !== '') return escHtml(String(sa.ofertaTotal)) + ' &#8364;';
+    var f = ofertaDe(insp);
+    if (f) return '<span class="ref-sugerida" title="Aún sin rellenar: importe de la oferta, IVA incl.">' + fmtEur(Ofertas.importeInstalacion(f.oferta, f.instalacionId).total) + ' &#8364;</span>';
     return '<span class="vacio">—</span>';
   }
 
