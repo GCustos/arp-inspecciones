@@ -154,7 +154,8 @@
       r[0].forEach(function(s) { docs(s).forEach(function(i) { if (!vistas[i.id]) { vistas[i.id] = 1; inspecciones.push(i); } }); });
       var listaUsuarios = [];
       r[1].forEach(function(d) { usuarios[d.id] = d.data(); listaUsuarios.push(Object.assign({ email: d.id }, d.data())); });
-      Object.keys(usuarios).sort().forEach(function(e, k) { colorDe[e] = PALETA[k % PALETA.length]; });
+      // Color propio si la ficha del usuario lo tiene (usuarios/{email}.color); si no, de la paleta.
+      Object.keys(usuarios).sort().forEach(function(e, k) { colorDe[e] = usuarios[e].color || PALETA[k % PALETA.length]; });
       var fichas = {};
       if (r[2]) r[2].forEach(function(d) { fichas[d.id] = d.data(); });
       var equipos = docs(r[3]);
