@@ -1,5 +1,5 @@
 // ── ARP Inspecciones Service Worker v2026-08-04c ──
-const CACHE_NAME = 'arp-v6.70';
+const CACHE_NAME = 'arp-v6.71';
 
 const PRECACHE = [
   '/arp-inspecciones/',

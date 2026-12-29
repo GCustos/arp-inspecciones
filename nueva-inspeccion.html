@@ -943,6 +943,12 @@
         return ref;
       });
     }).then(function(ref) {
+      // Dirección asignándola a otro desde una oferta: vuelve a la oferta (ahí se ve la línea
+      // ya asignada), no a una inspección que no va a hacer quien la crea.
+      if (preOfertaId && selectedInspectorEmail !== currentUser.email) {
+        location.href = "ofertas.html?id=" + encodeURIComponent(preOfertaId);
+        return;
+      }
       location.href = "inspeccion.html?id=" + ref.id;
     }).catch(function(e) {
       console.error(e);
