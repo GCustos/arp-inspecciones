@@ -30,6 +30,12 @@
     .chk.yes{color:var(--green)}
     .chk.no{color:var(--border)}
     .vacio{color:var(--border);font-style:italic}
+    .lnk-oferta{color:var(--gold);text-decoration:underline;text-underline-offset:2px}
+    .ref-sugerida .lnk-oferta{color:var(--muted);font-style:italic}
+    .of-app{margin:-4px 0 12px;padding:10px 12px;border:1px dashed var(--gold);border-radius:10px;font-size:12px;line-height:1.5}
+    .of-app .lnk-oferta{font-family:monospace;font-weight:700}
+    .of-via,.of-det{color:var(--muted)}
+    .of-btn{margin-top:6px;padding:6px 12px;border:1.5px solid var(--gold);border-radius:8px;background:#fff;color:var(--gold);font-size:12px;font-weight:700;cursor:pointer}
     .edit-btn{background:none;border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;color:var(--muted);transition:all .15s;white-space:nowrap}
     .edit-btn:hover{border-color:var(--gold);color:var(--gold)}
     td-nombre{max-width:160px;overflow:hidden;text-overflow:ellipsis}
@@ -139,6 +145,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="utils.js?v=6"></script>
+<script src="ofertas-comun.js?v=1"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -158,6 +165,16 @@
   var editandoId  = null;
   var expandidos  = {}; // id → true si se ven sus revisiones
   var rolesMap    = {}; // email → rol
+  var ofertasIdx  = Ofertas.indice([]); // ofertas de la app, para enlazar cada expediente con la suya
+
+  // Oferta de la app de un expediente (por el vínculo al crearla desde la oferta o por la
+  // referencia escrita), o null. Ofertas hechas fuera de la app no se encuentran.
+  function ofertaDe(insp) {
+    return Ofertas.deInspeccion(ofertasIdx, insp, (insp.seguimientoAdmin || {}).ofertaRef);
+  }
+  function enlaceOferta(o, texto) {
+    return '<a class="lnk-oferta" href="ofertas.html?id=' + encodeURIComponent(o.id) + '" onclick="event.stopPropagation()" title="Abrir la oferta">' + escHtml(texto) + '</a>';
+  }
 
   // Proyecto es otro departamento aunque haga inspecciones: sus expedientes van en una tabla
   // aparte. Un expediente es de Proyecto solo si TODOS los que participan son de Proyecto;
@@ -252,8 +269,13 @@
       db.collection('inspecciones').where('estado', '==', 'completada').get(),
       // Una Rev.N abierta tiene ya una revisión anterior cerrada (emitida, facturable)
       db.collection('inspecciones').where('estado', '==', 'en_curso').get(),
-      db.collection('config').doc('empresa').get().catch(function(){ return null; })
+      db.collection('config').doc('empresa').get().catch(function(){ return null; }),
+      // Sin ofertas la página sigue funcionando: solo no salen los enlaces.
+      db.collection('ofertas').get().catch(function(){ return null; })
     ]).then(function(results) {
+      var ofs = [];
+      if (results[4]) results[4].forEach(function(d) { ofs.push(Object.assign({ id: d.id }, d.data())); });
+      ofertasIdx = Ofertas.indice(ofs);
       var cfg = results[3] && results[3].exists ? results[3].data() : {};
       alcancesConfig = (cfg.alcances || []).map(function(a) {
         var v = a.label || String(a.id || '').toUpperCase();
@@ -326,7 +348,7 @@
     if (F.q) {
       var sa = i.seguimientoAdmin || {};
       var texto = [i.nombreInstalacion, codigoInsp(i), i.nRegistro, i.localidad, i.propietario, i.solicitante, i.gestor,
-        sa.ofertaRef, sa.nFactura, sa.obs].concat((sa.pagos || []).map(function(p){ return p.referencia; }));
+        sa.ofertaRef, sa.nFactura, sa.obs, ((ofertaDe(i) || {}).oferta || {}).nOferta].concat((sa.pagos || []).map(function(p){ return p.referencia; }));
       if (!coincideBusqueda(F.q, texto)) return false;
     }
     return true;
@@ -486,7 +508,7 @@
             (i.estado !== 'completada' ? ' <span class="rev-curso">en curso</span>' : '') + '</td>' +
           '<td>' + (res === 'FAVORABLE' ? '<span class="tag-fav">FAV</span>' : res === 'DESFAVORABLE' ? '<span class="tag-des">DES</span>' : '<span style="font-size:10px;color:var(--muted)">' + escHtml(res) + '</span>') + '</td>' +
           '<td style="font-size:11px;color:var(--muted)">' + (cert ? escHtml(cert) : '—') + '</td>' +
-          '<td class="sep"><span style="font-family:monospace;font-size:11px">' + (sa.ofertaRef ? escHtml(sa.ofertaRef) : '<span class="vacio">—</span>') + '</span></td>' +
+          '<td class="sep"><span style="font-family:monospace;font-size:11px">' + celdaOferta(i, sa) + '</span></td>' +
           '<td style="font-size:12px">' + (sa.ofertaTotal != null && sa.ofertaTotal !== '' ? escHtml(String(sa.ofertaTotal)) + ' &#8364;' : '<span class="vacio">—</span>') + '</td>' +
           '<td style="font-family:monospace;font-size:11px">' + (sa.nFactura ? escHtml(sa.nFactura) : '<span class="vacio">—</span>') + '</td>' +
           '<td><span class="chk ' + (sa.facturaMandada ? 'yes' : 'no') + '">' + (sa.facturaMandada ? '&#10003;' : '&#8212;') + '</span></td>' +
@@ -540,6 +562,43 @@
     return h + '</table></td></tr>';
   }
 
+  // Referencia de la oferta: enlace si la oferta está en la app. Si el expediente salió de una
+  // oferta pero aún no se ha rellenado «Oferta Ref», se enseña la de la oferta en gris.
+  function celdaOferta(insp, sa) {
+    var f = ofertaDe(insp);
+    if (sa.ofertaRef) return f ? enlaceOferta(f.oferta, sa.ofertaRef) : escHtml(sa.ofertaRef);
+    if (f) return '<span class="ref-sugerida" title="Aún sin rellenar: viene de la oferta">' + enlaceOferta(f.oferta, f.oferta.nOferta) + '</span>';
+    return '<span class="vacio">—</span>';
+  }
+
+  // Bloque del formulario con la oferta de la app y el botón para copiar sus datos.
+  function bloqueOferta(insp) {
+    var f = ofertaDe(insp);
+    if (!f) return '';
+    var o = f.oferta, imp = Ofertas.importeInstalacion(o, f.instalacionId);
+    var inst = (Ofertas.instalaciones(o).filter(function(x) { return x.id === f.instalacionId; })[0] || {}).nombre || 'esta instalación';
+    var detalle = imp.parcial
+      ? 'Oferta conjunta. Línea de ' + escHtml(inst) + ': <b>' + fmtEur(imp.total) + ' &#8364;</b> IVA incl.' +
+        (imp.comunes ? ' · Conceptos comunes aparte: ' + fmtEur(imp.comunes) + ' &#8364;' : '') +
+        ' · Oferta completa: ' + fmtEur(o.totalConIVA || 0) + ' &#8364;'
+      : 'Total: <b>' + fmtEur(imp.total) + ' &#8364;</b> IVA incl.';
+    return '<div class="of-app">' +
+      '<div>Oferta en la app: ' + enlaceOferta(o, o.nOferta) + (f.via === 'vinculo' ? ' <span class="of-via">(expediente creado desde la oferta)</span>' : '') + '</div>' +
+      '<div class="of-det">' + detalle + '</div>' +
+      '<button type="button" class="of-btn" onclick="rellenarDesdeOferta()">Rellenar desde la oferta</button>' +
+    '</div>';
+  }
+
+  // Copia referencia y total al formulario; no guarda hasta pulsar Guardar.
+  window.rellenarDesdeOferta = function() {
+    var insp = inspData.find(function(i){ return i.id === editandoId; });
+    var f = insp && ofertaDe(insp);
+    if (!f) return;
+    document.getElementById('f_ofertaRef').value = f.oferta.nOferta || '';
+    document.getElementById('f_ofertaTotal').value = Ofertas.importeInstalacion(f.oferta, f.instalacionId).total;
+    showToast('Datos de la oferta copiados. Pulsa Guardar para guardarlos.');
+  };
+
   function celdaCobro(sa) {
     var e = estadoCobro(sa);
     if (e.sinDetalle) return '<span class="cobro-sd" title="Marcada como cobrada antes de existir el registro de pagos">&#10003; sin detalle</span>';
@@ -564,6 +623,7 @@
         '<div class="form-row"><label>Oferta Ref</label><input id="f_ofertaRef" type="text" value="' + escHtml(sa.ofertaRef || '') + '" placeholder="260109/JM/0/Rev.0"></div>' +
         '<div class="form-row"><label>Total &#8364;</label><input id="f_ofertaTotal" type="number" step="0.01" min="0" value="' + (sa.ofertaTotal != null && sa.ofertaTotal !== '' ? escHtml(String(sa.ofertaTotal)) : '') + '" placeholder="0.00"></div>' +
       '</div>' +
+      bloqueOferta(insp) +
       '<div class="form-2col">' +
         '<div class="form-row"><label>N&#176; Factura</label><input id="f_nFactura" type="text" value="' + escHtml(sa.nFactura || '') + '" placeholder="FV-2026-001"></div>' +
         '<div class="form-row"><label>Importe facturado &#8364;</label><input id="f_importeFacturado" type="number" step="0.01" min="0" value="' + (num(sa.importeFacturado) !== null ? escHtml(String(sa.importeFacturado)) : '') + '" placeholder="' + (num(sa.ofertaTotal) !== null ? 'Igual que oferta: ' + escHtml(String(sa.ofertaTotal)) : '0.00') + '"></div>' +

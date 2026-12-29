@@ -127,6 +127,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
 <script src="utils.js?v=6"></script>
 <script src="tarifas.js?v=2"></script>
+<script src="ofertas-comun.js?v=1"></script>
 <script src="logo.js"></script>
 <script>
 if (!firebase.apps.length) {
@@ -229,11 +230,8 @@ var CONDS_PROYECTO = [
   ['Legislación aplicable y competencia territorial', 'El contrato se regirá por la legislación española. Las controversias se someterán a los órganos judiciales competentes conforme a las reglas legales de competencia. Cuando el contrato y el procedimiento admitan la sumisión expresa, las partes podrán designar mediante acuerdo específico y por escrito a los órganos judiciales competentes de la ciudad de Sevilla. Antes de acudir a la vía judicial se cumplirá, cuando resulte legalmente exigible, el requisito de intentar un medio adecuado de solución de controversias.']
 ];
 function esProyecto(o) { return !!o && o.tipo === 'proyecto'; }
-// Instalaciones de la oferta: la lista de una oferta conjunta o, si no, la única.
-function instalacionesDeOferta(o) {
-  if (o.instalaciones && o.instalaciones.length) return o.instalaciones;
-  return o.instalacionId ? [{ id: o.instalacionId, nombre: o.instalacionNombre || '' }] : [];
-}
+// Instalaciones de la oferta: la lista de una oferta conjunta o, si no, la única (ofertas-comun.js).
+var instalacionesDeOferta = Ofertas.instalaciones;
 // «A, B y C»
 function listaY(arr) { return arr.length > 1 ? arr.slice(0, -1).join(', ') + ' y ' + arr[arr.length - 1] : (arr[0] || ''); }
 function nombresInstalaciones(o) {
@@ -253,10 +251,14 @@ initAuth({
       rol:       ud.rol
     };
     cargarClientes();
-    cargarInstalaciones();
+    var instListas = cargarInstalaciones();
     cargarCatalogo();
     Tarifas.cargar(db).then(function(t) { tarifas = t; pintarPanelTarifa(); });
-    cargarOfertas();
+    // ofertas.html?id=… abre directamente esa oferta (enlaces desde oficina y otras páginas).
+    // Espera a las instalaciones: el detalle las usa para los alcances de cada una.
+    var idUrl = new URLSearchParams(location.search).get('id');
+    if (idUrl) instListas.then(function() { mostrarDetalle(idUrl); });
+    else cargarOfertas();
   }
 });
 
@@ -280,7 +282,7 @@ function mostrarLista() {
 // ─── LISTA ──────────────────────────────────────────────────────────────────
 
 function cargarInstalaciones() {
-  db.collection('instalaciones').get().then(function(snap) {
+  return db.collection('instalaciones').get().then(function(snap) {
     instalaciones = [];
     snap.forEach(function(d) {
       // También las inactivas: su código tampoco puede reutilizarse. El buscador solo enseña activas.
@@ -1365,7 +1367,7 @@ function mostrarDetalle(id) {
   document.getElementById('btnNueva').style.display = 'none';
   document.getElementById('content').innerHTML = '<div class="spinner"></div>';
   db.collection('ofertas').doc(id).get().then(function(snap) {
-    if (!snap.exists) { mostrarLista(); return; }
+    if (!snap.exists) { showToast('Esa oferta ya no existe'); mostrarLista(); return; }
     ofertaCache = snap.data();
     renderDetalle(id, ofertaCache);
   });
