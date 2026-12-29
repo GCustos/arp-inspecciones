@@ -266,14 +266,17 @@ initAuth({
       iniciales: ud.nombreCorto || computeIniciales(ud.nombre, 'XX'),
       rol:       ud.rol
     };
-    cargarClientes();
+    var clientesListos = cargarClientes();
     instalacionesListas = cargarInstalaciones();
     cargarCatalogo();
     Tarifas.cargar(db).then(function(t) { tarifas = t; pintarPanelTarifa(); });
     // ofertas.html?id=… abre directamente esa oferta (enlaces desde oficina y otras páginas).
     // Espera a las instalaciones: el detalle las usa para los alcances de cada una.
-    var idUrl = new URLSearchParams(location.search).get('id');
+    var qs = new URLSearchParams(location.search), idUrl = qs.get('id');
     if (idUrl) instalacionesListas.then(function() { mostrarDetalle(idUrl); });
+    // ofertas.html?nueva=inspeccion&inst=…&alc=PAA: oferta de renovación (Oficina › Por renovar).
+    else if (qs.get('nueva') === 'inspeccion' && qs.get('inst'))
+      Promise.all([instalacionesListas, clientesListos]).then(function() { prepararRenovacion(qs.get('inst'), qs.get('alc')); });
     else cargarOfertas();
   }
 });
@@ -308,7 +311,7 @@ function cargarInstalaciones() {
 }
 
 function cargarClientes() {
-  db.collection('clientes').orderBy('nombre').get().then(function(snap) {
+  return db.collection('clientes').orderBy('nombre').get().then(function(snap) {
     clientes = [];
     snap.forEach(function(d) { var x = d.data(); clientes.push({ id: d.id, nombre: x.nombre || d.id, cif: x.cif || '', activo: x.activo }); });
   }).catch(function() {});
@@ -515,6 +518,7 @@ var formTipo = 'inspeccion';
 // Nueva oferta: primero se elige el tipo; al editar, el de la oferta.
 function mostrarForm(ofertaId, datos, tipo) {
   vistaActual = 'form';
+  renovPara = null;
   editId = ofertaId || null;
   precarga = null;
   pick = { prop: null, sol: null };
@@ -817,11 +821,13 @@ window.onCambioInstalacion = function() {
   // Precargar las normas de los alcances que la instalación ya tenía — editable igual
   // (esta oferta puede añadir un alcance nuevo marcando otra norma). Al abrir una oferta
   // guardada no: sus normas son las que se guardaron.
-  if (inst.alcances && !cargandoForm) {
+  var soloAlc = soloAlcanceDe(val);
+  if ((inst.alcances || soloAlc) && !cargandoForm) {
     NORMAS.forEach(function(n, i) {
       if (!n.alcanceApp) return;
       var cb = document.getElementById('norma-' + i);
-      if (cb && !cb.checked && inst.alcances.indexOf(n.alcanceApp) >= 0) { cb.checked = true; }
+      var marcar = soloAlc ? n.alcanceApp === soloAlc : inst.alcances.indexOf(n.alcanceApp) >= 0;
+      if (cb && !cb.checked && marcar) { cb.checked = true; }
     });
   }
   // Solo en oferta nueva (no al editar una ya guardada, para no pisar datos existentes).
@@ -846,6 +852,19 @@ window.onCambioInstalacion = function() {
 // exclusiones no dependen de la instalación y se quedan.
 var precarga = null;
 var cargandoForm = false; // true mientras mostrarForm rellena una oferta guardada
+// Oferta de renovación de UN alcance de una instalación: al elegir esa instalación se marca solo
+// la norma de ese alcance y las unidades son los juegos de ese alcance (no la suma de todos).
+// Si se cambia de instalación, deja de aplicarse.
+var renovPara = null; // {inst, alc}
+function soloAlcanceDe(instId) { return renovPara && renovPara.inst === instId ? renovPara.alc : null; }
+function prepararRenovacion(instId, alc) {
+  var inst = instPorId(instId);
+  mostrarForm(null, null, 'inspeccion');
+  if (!inst) { showToast('No se encuentra la instalación'); return; }
+  renovPara = alc ? { inst: instId, alc: alc } : null;
+  seleccionarInstalacionOferta(instId);
+  showToast('Oferta de renovación: ' + (inst.codigo || inst.nombre || '') + (alc ? ' ' + alc : '') + '. Revisa juegos y precios antes de guardar.');
+}
 function deshacerPrecarga() {
   var p = precarga;
   precarga = null;
@@ -1008,7 +1027,8 @@ function refrescarJuegos() {
     // Una sola instalación y oferta nueva: la suma de juegos a "Unidades" de la primera partida.
     var ud0 = primeraUd();
     if (ids.length === 1 && !editId && ud0 && (!ud0.value || parseFloat(ud0.value) === 0)) {
-      var total = listas[0].reduce(function(s, j) { return s + j.juegos; }, 0);
+      var soloAlc = soloAlcanceDe(ids[0]);
+      var total = listas[0].filter(function(j) { return !soloAlc || j.alcance === soloAlc; }).reduce(function(s, j) { return s + j.juegos; }, 0);
       if (total) { ud0.value = total; recalc(); }
     }
   });

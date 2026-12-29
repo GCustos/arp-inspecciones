@@ -136,6 +136,37 @@
     .flt-pie{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted)}
     .btn-limpiar{background:none;border:1.5px solid var(--border);border-radius:8px;padding:6px 12px;font-family:inherit;font-size:12px;color:var(--muted);cursor:pointer}
     .btn-limpiar:hover{border-color:var(--gold);color:var(--gold)}
+    /* Por renovar */
+    .rn-intro{font-size:12px;color:var(--muted);background:white;border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-bottom:14px;line-height:1.5}
+    .rn-intro .btn-limpiar{margin-left:6px;padding:3px 10px}
+    .rn-grupo{margin-bottom:14px}
+    .rn-mes{font-size:11px;font-weight:700;color:var(--gold);text-transform:uppercase;letter-spacing:.05em;margin:0 0 6px 2px}
+    .rn-item{background:white;border:1px solid var(--border);border-left:4px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:13px}
+    .rn-cab{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .rn-estado{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:2px 7px;border-radius:10px;background:var(--surf);color:var(--muted)}
+    .rn-plazo{margin-left:auto;font-weight:700;font-size:12px}
+    .rn-plazo.rn-urg{color:var(--orange)}
+    .rn-plazo.rn-cad{color:var(--red)}
+    .rn-rel{font-weight:400;color:var(--muted);font-size:11px}
+    .rn-det{font-size:12px;color:var(--muted);margin-top:3px}
+    .rn-nota{margin-top:5px;font-size:12px;white-space:pre-wrap;border-left:3px solid var(--gold);padding-left:8px}
+    .rn-pie{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+    .rn-resp{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px}
+    .rn-resp select{padding:4px 8px;border:1.5px solid var(--border);border-radius:8px;font-family:inherit;font-size:12px;background:white}
+    .rn-btns{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+    .rn-btn{padding:4px 10px;border:1.5px solid var(--border);border-radius:8px;background:white;color:var(--muted);font-family:inherit;font-size:12px;cursor:pointer;text-decoration:none}
+    .rn-btn:hover{border-color:var(--gold);color:var(--gold)}
+    .rn-btn.rn-prim{border-color:var(--gold);color:var(--gold);font-weight:700}
+    .rn-e-pendiente{border-left-color:var(--orange)}
+    .rn-e-oferta_borrador,.rn-e-oferta_enviada{border-left-color:var(--gold)}
+    .rn-e-aceptada{border-left-color:var(--blue)}
+    .rn-e-programada{border-left-color:var(--green)}
+    .rn-e-rechazada{border-left-color:var(--red)}
+    .rn-e-descartada{opacity:.65}
+    .rn-desf{font-size:10px;font-weight:700;padding:2px 7px;border-radius:10px;background:#FFEBEE;color:var(--red)}
+    .rn-e-programada .rn-estado{background:#E8F5E9;color:var(--green)}
+    .rn-e-aceptada .rn-estado{background:#E3F2FD;color:var(--blue)}
+    .rn-e-rechazada .rn-estado{background:#FFEBEE;color:var(--red)}
   </style>
 </head>
 <body>
@@ -176,6 +207,7 @@
 <script src="tarifas.js?v=2"></script>
 <script src="ofertas-comun.js?v=4"></script>
 <script src="facturacion-comun.js?v=2"></script>
+<script src="planificacion-comun.js?v=1"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -230,10 +262,15 @@
   var F_VACIO = { q: '', desde: '', hasta: '', cobro: '', alcance: '', insp: '', estado: '', tipo: '' };
   var F = Object.assign({}, F_VACIO);
   var alcancesConfig = []; // [[valor, texto]] desde config/empresa.alcances
-  var vistaDep    = 'inspeccion'; // 'inspeccion' | 'proyecto'
+  var vistaDep    = 'inspeccion'; // 'inspeccion' | 'proyecto' | 'renovar'
   var miEmail     = '';
   var miUsuario   = { email: '', nombre: '', rol: '' };
   var tarifasOf   = null; // config/tarifas, para valorar la diferencia de juegos al cerrar
+  // Renovaciones (planificacion-comun.js): todas las inspecciones (también borradores, para
+  // saber si la nueva ya está asignada), fichas de instalación, ofertas y usuarios.
+  var renovCtx    = { inspecciones: [], instalaciones: {}, ofertas: [], usuarios: [], cfg: null };
+  var verDescartadas = false;
+  var renovAbiertas  = {}; // clave → true si se ven sus contactos
 
   initAuth({
     roles: ['admin', 'director', 'proyecto', 'oficina'],
@@ -324,7 +361,11 @@
       // Sin ofertas o clientes la página sigue funcionando: solo no salen enlaces ni contactos.
       db.collection('ofertas').get().catch(function(){ return null; }),
       db.collection('clientes').get().catch(function(){ return null; }),
-      db.collection('contactos').get().catch(function(){ return null; })
+      db.collection('contactos').get().catch(function(){ return null; }),
+      // Para «Por renovar»: inspecciones aún sin emitir (la renovación ya asignada) y fichas.
+      db.collection('inspecciones').where('estado', '==', 'borrador').get().catch(function(){ return null; }),
+      db.collection('instalaciones').get().catch(function(){ return null; }),
+      db.collection('config').doc('planificacion').get().catch(function(){ return null; })
     ]).then(function(results) {
       clientesLista = []; clientesPorId = {}; contactosPorId = {};
       if (results[5]) results[5].forEach(function(d) { var c = Object.assign({ id: d.id }, d.data()); clientesLista.push(c); clientesPorId[d.id] = c; });
@@ -337,11 +378,15 @@
         var v = a.label || String(a.id || '').toUpperCase();
         return [v, v + (a.desc ? ' — ' + a.desc : '')];
       });
+      renovCtx = { inspecciones: [], instalaciones: {}, ofertas: ofs, usuarios: [],
+        cfg: results[9] && results[9].exists ? results[9].data() : null };
       results[0].forEach(function(d) {
         var data = d.data();
         usuariosMap[d.id] = data.nombreCorto || computeIni(data.nombre || d.id);
         rolesMap[d.id] = data.rol || '';
+        renovCtx.usuarios.push({ email: d.id, nombre: data.nombre || d.id, rol: data.rol || '', activo: data.activo });
       });
+      if (results[8]) results[8].forEach(function(d) { renovCtx.instalaciones[d.id] = d.data(); });
       inspData = [];
       results[1].forEach(function(d) {
         inspData.push(Object.assign({ id: d.id }, d.data()));
@@ -349,7 +394,9 @@
       results[2].forEach(function(d) {
         var data = d.data();
         if ((data.historialRevisiones || []).length) inspData.push(Object.assign({ id: d.id }, data));
+        else renovCtx.inspecciones.push(Object.assign({ id: d.id }, data));
       });
+      if (results[7]) results[7].forEach(function(d) { renovCtx.inspecciones.push(Object.assign({ id: d.id }, d.data())); });
       inspData = inspData.concat(expedientesDeProyectos(ofs));
       inspData.sort(function(a, b) {
         var fa = a.fechaInspeccion || '';
@@ -364,19 +411,8 @@
 
   function computeIni(s) { return computeIniciales(s); } // delega en utils.js
 
-  function certVisado(insp) {
-    if (insp.resultado !== 'FAVORABLE') return null;
-    // Igual que el certificado (resultado.html) y el mapa (functions): vigencia desde la fecha
-    // de emisión; si no la hay (inspecciones antiguas), desde la de inspección. Antes miraba la
-    // última sesión, que podía ser una fantasma sin horas (Magic Robin Hood: el 02/11 previsto),
-    // y como en Firestore las sesiones son un mapa sin .length, en la práctica siempre usaba
-    // fechaInspeccion aunque la emisión fuera otro día.
-    var fecha = insp.fechaEmision || insp.fechaInspeccion;
-    if (!fecha) return null;
-    var d = new Date(fecha + 'T12:00:00');
-    d.setFullYear(d.getFullYear() + 1);
-    return d.toISOString().slice(0, 10);
-  }
+  // Fin de vigencia del certificado: misma regla en todas partes (planificacion-comun.js).
+  function certVisado(insp) { return Planificacion.venceCertificado(insp, renovCtx.cfg); }
 
   function expediente(insp) {
     var f = insp.fechaInspeccion || '';
@@ -486,7 +522,8 @@
   window.limpiarFiltros = function() { F = Object.assign({}, F_VACIO); render(); };
 
   function render(mantenerFocoTexto) {
-    document.getElementById('content').innerHTML = '<div id="depSel"></div>' + filtrosHtml() + '<div id="resultados"></div>';
+    // «Por renovar» no usa los filtros de expedientes.
+    document.getElementById('content').innerHTML = '<div id="depSel"></div>' + (vistaDep === 'renovar' ? '' : filtrosHtml()) + '<div id="resultados"></div>';
     if (mantenerFocoTexto) {
       var q = document.getElementById('fQ');
       q.focus(); q.setSelectionRange(q.value.length, q.value.length);
@@ -499,11 +536,15 @@
     var listaInsp = lista.filter(function(i){ return !esDeProyecto(i); });
     var listaProy = lista.filter(esDeProyecto);
 
-    var esProy = vistaDep === 'proyecto';
+    var esProy = vistaDep === 'proyecto', esRenov = vistaDep === 'renovar';
+    var renovs = verRenovaciones() ? listaRenovaciones() : null;
     document.getElementById('depSel').innerHTML = '<div class="dep-sel">' +
-      '<button class="dep-btn' + (!esProy ? ' active' : '') + '" onclick="setDep(\'inspeccion\')">Departamento de inspecci&#243;n <span class="dep-n">' + listaInsp.length + '</span></button>' +
+      '<button class="dep-btn' + (vistaDep === 'inspeccion' ? ' active' : '') + '" onclick="setDep(\'inspeccion\')">Departamento de inspecci&#243;n <span class="dep-n">' + listaInsp.length + '</span></button>' +
       '<button class="dep-btn' + (esProy ? ' active' : '') + '" onclick="setDep(\'proyecto\')">Proyecto <span class="dep-n">' + listaProy.length + '</span></button>' +
+      (renovs ? '<button class="dep-btn' + (esRenov ? ' active' : '') + '" onclick="setDep(\'renovar\')">Por renovar <span class="dep-n">' +
+        renovs.filter(function(r) { return r.estado !== 'descartada'; }).length + '</span></button>' : '') +
     '</div>';
+    if (esRenov && renovs) { document.getElementById('resultados').innerHTML = renovacionesHtml(renovs); return; }
     var listaVer = esProy ? listaProy : listaInsp;
     var n = nFiltrosActivos();
     document.getElementById('fResumen').textContent = n
@@ -513,7 +554,11 @@
     document.getElementById('resultados').innerHTML = bandejaHtml(listaVer) + statsHtml(listaVer) + tablaHtml(listaVer, vacio);
   }
 
-  window.setDep = function(dep) { vistaDep = dep; renderResultados(); };
+  window.setDep = function(dep) {
+    var cambiaFiltros = (dep === 'renovar') !== (vistaDep === 'renovar');
+    vistaDep = dep;
+    if (cambiaFiltros) render(); else renderResultados();
+  };
 
   function statsHtml(lista) {
     var total     = lista.filter(function(i){ return i.estado === 'completada'; }).length;
@@ -862,6 +907,128 @@
       showToast('Envío deshecho');
       trasCambioSA(id, sa);
     }).catch(function(e) { alert('Error: ' + e.message); });
+  };
+
+  // ── POR RENOVAR (planificacion-comun.js) ──
+  // Certificados que caducan pronto, por instalación × alcance. Responsable por defecto:
+  // oficina (config/planificacion). Lo ven y lo tocan admin, director y oficina; el admin,
+  // siempre todo. Lo que se guarda va en seguimientoAdmin.renovacion de la inspección que dio
+  // el certificado vigente (actualizarSA).
+  var renovUltimas = {}; // clave → renovación pintada (para los botones)
+  function verRenovaciones() { return ['admin', 'director', 'oficina'].indexOf(miUsuario.rol) >= 0; }
+  function listaRenovaciones() {
+    return Planificacion.renovaciones({
+      inspecciones: inspData.filter(function(i) { return !i._proy; }).concat(renovCtx.inspecciones),
+      ofertas: renovCtx.ofertas, instalaciones: renovCtx.instalaciones, usuarios: renovCtx.usuarios,
+      cfg: renovCtx.cfg, hoy: hoyLocalISO()
+    });
+  }
+  function nombreUsuario(email) {
+    var u = renovCtx.usuarios.filter(function(x) { return x.email === email; })[0];
+    return u ? u.nombre : (email || '');
+  }
+  function opcionesResponsable(actual) {
+    var us = renovCtx.usuarios.filter(function(u) { return u.activo !== false && ['admin', 'director', 'oficina'].indexOf(u.rol) >= 0; })
+      .sort(function(a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
+    if (actual && !us.some(function(u) { return u.email === actual; })) us.unshift({ email: actual, nombre: nombreUsuario(actual) });
+    return '<option value=""' + (actual ? '' : ' selected') + '>— Sin responsable —</option>' +
+      us.map(function(u) { return '<option value="' + escHtml(u.email) + '"' + (u.email === actual ? ' selected' : '') + '>' + escHtml(u.nombre) + '</option>'; }).join('');
+  }
+
+  function renovacionesHtml(renovs) {
+    var cfg = Planificacion.config(renovCtx.cfg), hoy = hoyLocalISO();
+    var descartadas = renovs.filter(function(r) { return r.estado === 'descartada'; });
+    var ver = renovs.filter(function(r) { return verDescartadas || r.estado !== 'descartada'; });
+    renovUltimas = {};
+    var html = '<div class="rn-intro">Certificados que caducan en los pr&#243;ximos <b>' + cfg.avisoMeses + ' meses</b> (o ya caducados), y los que ya tienen oferta o inspecci&#243;n en marcha. ' +
+      'Se calcula por instalaci&#243;n y alcance desde la &#250;ltima inspecci&#243;n emitida (fecha de emisi&#243;n + ' + cfg.vigenciaMeses + ' meses, como la «pr&#243;xima inspecci&#243;n» del certificado); las que salieron desfavorables tambi&#233;n salen, marcadas. ' +
+      'Responsable por defecto: <b>' + escHtml(nombreUsuario(Planificacion.responsablePorDefecto(renovCtx.usuarios, cfg)) || '—') + '</b>.' +
+      (descartadas.length ? ' <button class="btn-limpiar" onclick="toggleDescartadas()">' + (verDescartadas ? 'Ocultar' : 'Ver') + ' las que no renuevan (' + descartadas.length + ')</button>' : '') +
+      '</div>';
+    if (!ver.length) return html + '<div class="empty-state">No hay certificados por renovar en este plazo.</div>';
+    var grupo = null;
+    ver.forEach(function(r) {
+      renovUltimas[r.clave] = r;
+      var g = r.caducada ? 'Caducados' : Ofertas.mesTexto(r.vence.slice(0, 7));
+      if (g !== grupo) { if (grupo !== null) html += '</div>'; grupo = g; html += '<div class="rn-grupo"><div class="rn-mes">' + escHtml(g.charAt(0).toUpperCase() + g.slice(1)) + '</div>'; }
+      html += htmlRenovacion(r, hoy);
+    });
+    return html + '</div>';
+  }
+
+  function htmlRenovacion(r, hoy) {
+    var k = escHtml(r.clave), rv = r.renov || {};
+    var urgente = !r.caducada && r.mesesRestantes < 1 && ['programada', 'descartada'].indexOf(r.estado) < 0;
+    var plazoCls = r.caducada ? 'rn-cad' : urgente ? 'rn-urg' : '';
+    var det = [];
+    if (r.programada) {
+      var p = r.programada;
+      det.push('Asignada a <b>' + escHtml(p.inspectorNombre || nombreUsuario(p.inspectorEmail)) + '</b>' + (p.fechaInspeccion ? ' para el ' + escHtml(fmtFecha(p.fechaInspeccion)) : ''));
+    }
+    if (r.oferta) det.push('Oferta ' + enlaceOferta(r.oferta, r.oferta.nOferta || 'sin n&#186;'));
+    det.push('Certificado de ' + escHtml(r.base.nRegistro || codigoInsp(r.base)));
+    var btns = [];
+    if (r.estado !== 'descartada') {
+      if (!r.oferta || r.estado === 'rechazada') btns.push('<a class="rn-btn rn-prim" href="' + escHtml(Planificacion.urlPrepararOferta(r)) + '">Preparar oferta</a>');
+      btns.push('<button class="rn-btn" data-k="' + k + '" onclick="renovNota(this.dataset.k)">' + (rv.nota ? 'Editar nota' : 'Nota') + '</button>');
+      btns.push('<button class="rn-btn" data-k="' + k + '" onclick="renovDescartar(this.dataset.k)">No renueva</button>');
+    } else {
+      btns.push('<button class="rn-btn" data-k="' + k + '" onclick="renovRecuperar(this.dataset.k)">Vuelve a renovar</button>');
+    }
+    btns.push('<button class="rn-btn" data-k="' + k + '" onclick="renovContactos(this.dataset.k)">' + (renovAbiertas[r.clave] ? 'Ocultar contactos' : 'Contactos') + '</button>');
+    return '<div class="rn-item rn-e-' + r.estado + '">' +
+      '<div class="rn-cab"><b>' + escHtml(r.codigo) + '</b> ' + escHtml(r.nombre) +
+        ' <span class="badge-alcance badge-' + r.alcance.toLowerCase() + '">' + escHtml(r.alcance) + '</span>' +
+        ' <span class="rn-estado">' + escHtml(r.etiqueta) + '</span>' +
+        (r.desfavorable ? ' <span class="rn-desf" title="La última inspección salió desfavorable: no hay certificado vigente, pero la inspección anual toca igual">&#218;ltima desfavorable</span>' : '') +
+        '<span class="rn-plazo ' + plazoCls + '">' + (r.desfavorable ? (r.caducada ? 'Tocaba ' : 'Toca ') : (r.caducada ? 'Caduc&#243; ' : 'Caduca ')) + escHtml(fmtFecha(r.vence)) +
+          ' <span class="rn-rel">(' + escHtml(Planificacion.textoPlazo(r, hoy)) + ')</span></span></div>' +
+      '<div class="rn-det">' + det.join(' &#183; ') + '</div>' +
+      (r.estado === 'descartada' && rv.descartada
+        ? '<div class="rn-nota">No renueva: ' + escHtml(rv.descartada.motivo || '') + ' <span class="rn-rel">(' + escHtml(rv.descartada.porNombre || rv.descartada.por || '') + ', ' + escHtml(fmtFecha(String(rv.descartada.en || '').slice(0, 10))) + ')</span></div>' : '') +
+      (rv.nota ? '<div class="rn-nota">' + escHtml(rv.nota) + '</div>' : '') +
+      '<div class="rn-pie"><label class="rn-resp">Responsable <select data-k="' + k + '" onchange="renovResponsable(this.dataset.k, this.value)">' + opcionesResponsable(r.responsable) + '</select></label>' +
+        '<span class="rn-btns">' + btns.join('') + '</span></div>' +
+      (renovAbiertas[r.clave] ? bloqueCliente(r.base) : '') +
+    '</div>';
+  }
+
+  function guardarRenov(clave, mutar, aviso) {
+    var r = renovUltimas[clave];
+    if (!r) return;
+    return actualizarSA(r.base.id, function(sa) {
+      var rv = sa.renovacion || {};
+      mutar(rv);
+      rv.actualizado = new Date().toISOString();
+      rv.por = miEmail;
+      sa.renovacion = rv;
+    }).then(function() { showToast(aviso); renderResultados(); })
+      .catch(function(e) { alert('Error: ' + e.message); });
+  }
+  window.toggleDescartadas = function() { verDescartadas = !verDescartadas; renderResultados(); };
+  window.renovContactos = function(clave) { renovAbiertas[clave] = !renovAbiertas[clave]; renderResultados(); };
+  window.renovResponsable = function(clave, email) {
+    guardarRenov(clave, function(rv) { rv.responsable = email; }, email ? 'Responsable: ' + nombreUsuario(email) : 'Sin responsable');
+  };
+  window.renovNota = function(clave) {
+    var r = renovUltimas[clave];
+    if (!r) return;
+    var t = prompt('Nota de la renovación (' + r.codigo + ' ' + r.alcance + '):', (r.renov || {}).nota || '');
+    if (t === null) return;
+    guardarRenov(clave, function(rv) { rv.nota = t.trim(); }, 'Nota guardada');
+  };
+  window.renovDescartar = function(clave) {
+    var r = renovUltimas[clave];
+    if (!r) return;
+    var m = prompt('¿Por qué no renueva ' + r.codigo + ' ' + r.alcance + '? (cierre, otra entidad, sin respuesta…)', '');
+    if (m === null) return;
+    if (!m.trim()) { showToast('Indica el motivo'); return; }
+    guardarRenov(clave, function(rv) {
+      rv.descartada = { motivo: m.trim(), por: miEmail, porNombre: miUsuario.nombre || miEmail, en: new Date().toISOString() };
+    }, 'Marcada: no renueva');
+  };
+  window.renovRecuperar = function(clave) {
+    guardarRenov(clave, function(rv) { rv.descartada = null; }, 'Vuelve a la lista de renovaciones');
   };
 
   // Bandeja «Pendiente de facturar»: enviados por dirección y aún sin nº de factura.
