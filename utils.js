@@ -34,6 +34,17 @@ function showToast(msg, ms) {
 }
 
 /**
+ * Copia un texto al portapapeles y avisa con un toast. Si el navegador no deja (página sin
+ * https o permiso denegado), enseña el texto para copiarlo a mano.
+ */
+function copiarTexto(texto, aviso) {
+  var ok = function() { showToast(aviso || 'Copiado'); };
+  var aMano = function() { window.prompt('Cópialo desde aquí:', texto); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto).then(ok, aMano);
+  else aMano();
+}
+
+/**
  * Convierte fecha ISO YYYY-MM-DD a DD/MM/YYYY.
  * Devuelve la cadena original si no coincide el patrón.
  */
@@ -287,6 +298,19 @@ function clienteQueCoincide(lista, nombre, cif) {
   var c = claveCliente(cif), n = claveCliente(nombre);
   var porCif = c ? lista.filter(function(x) { return claveCliente(x.cif) === c; })[0] : null;
   return porCif || (n ? lista.filter(function(x) { return claveCliente(x.nombre) === n; })[0] : null) || null;
+}
+/**
+ * Contactos de un cliente con sus datos: cliente.contactos guarda solo {contactoId, rol} y los
+ * datos (nombre, email, teléfono) están en la colección contactos. `contactosPorId` =
+ * {id → datos del contacto}. Sin los dados de baja (activo === false).
+ *   → [{id, nombre, rol, email, telefono}]
+ */
+function contactosDeCliente(cliente, contactosPorId) {
+  return ((cliente && cliente.contactos) || []).map(function(v) {
+    var c = contactosPorId[v.contactoId];
+    if (!c || c.activo === false) return null;
+    return { id: v.contactoId, nombre: c.nombre || '', rol: v.rol || '', email: c.email || '', telefono: c.telefono || '' };
+  }).filter(Boolean);
 }
 /**
  * Enlaza un propietario/cliente escrito a mano: devuelve el cliente que ya existe o, si no

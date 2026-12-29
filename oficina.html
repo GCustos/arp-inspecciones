@@ -35,6 +35,19 @@
     .of-app{margin:-4px 0 12px;padding:10px 12px;border:1px dashed var(--gold);border-radius:10px;font-size:12px;line-height:1.5}
     .of-app .lnk-oferta{font-family:monospace;font-weight:700}
     .of-via,.of-det{color:var(--muted)}
+    .cli-box{margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
+    .cli-parte{padding:8px 0;font-size:13px}
+    .cli-parte + .cli-parte{border-top:1px dashed var(--border)}
+    .cli-cab a{color:var(--text);font-weight:700}
+    .cli-papel{display:inline-block;min-width:78px;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+    .cli-cif{font-family:monospace;font-size:11px;color:var(--muted)}
+    .cli-nota{font-size:12px;color:var(--muted)}
+    .cli-ct{margin-top:6px;padding:6px 10px;background:#F9F7F3;border-radius:8px}
+    .cli-datos{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:2px;font-size:12px}
+    .cli-datos a{color:var(--gold)}
+    .cli-copiar{padding:1px 7px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--muted);font-size:10px;cursor:pointer}
+    .cli-aviso{margin-top:4px;font-size:12px;color:#B26A00}
+    .cli-aviso a{color:var(--gold)}
     .of-btn{margin-top:6px;padding:6px 12px;border:1.5px solid var(--gold);border-radius:8px;background:#fff;color:var(--gold);font-size:12px;font-weight:700;cursor:pointer}
     .edit-btn{background:none;border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;color:var(--muted);transition:all .15s;white-space:nowrap}
     .edit-btn:hover{border-color:var(--gold);color:var(--gold)}
@@ -144,7 +157,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
-<script src="utils.js?v=6"></script>
+<script src="utils.js?v=7"></script>
 <script src="ofertas-comun.js?v=1"></script>
 <script>
   if (!firebase.apps.length) {
@@ -166,6 +179,7 @@
   var expandidos  = {}; // id → true si se ven sus revisiones
   var rolesMap    = {}; // email → rol
   var ofertasIdx  = Ofertas.indice([]); // ofertas de la app, para enlazar cada expediente con la suya
+  var clientesLista = [], clientesPorId = {}, contactosPorId = {}; // fichas de Clientes (solo consulta)
 
   // Oferta de la app de un expediente (por el vínculo al crearla desde la oferta o por la
   // referencia escrita), o null. Ofertas hechas fuera de la app no se encuentran.
@@ -270,9 +284,14 @@
       // Una Rev.N abierta tiene ya una revisión anterior cerrada (emitida, facturable)
       db.collection('inspecciones').where('estado', '==', 'en_curso').get(),
       db.collection('config').doc('empresa').get().catch(function(){ return null; }),
-      // Sin ofertas la página sigue funcionando: solo no salen los enlaces.
-      db.collection('ofertas').get().catch(function(){ return null; })
+      // Sin ofertas o clientes la página sigue funcionando: solo no salen enlaces ni contactos.
+      db.collection('ofertas').get().catch(function(){ return null; }),
+      db.collection('clientes').get().catch(function(){ return null; }),
+      db.collection('contactos').get().catch(function(){ return null; })
     ]).then(function(results) {
+      clientesLista = []; clientesPorId = {}; contactosPorId = {};
+      if (results[5]) results[5].forEach(function(d) { var c = Object.assign({ id: d.id }, d.data()); clientesLista.push(c); clientesPorId[d.id] = c; });
+      if (results[6]) results[6].forEach(function(d) { contactosPorId[d.id] = d.data(); });
       var ofs = [];
       if (results[4]) results[4].forEach(function(d) { ofs.push(Object.assign({ id: d.id }, d.data())); });
       ofertasIdx = Ofertas.indice(ofs);
@@ -589,6 +608,57 @@
     '</div>';
   }
 
+  // ── CLIENTE Y CONTACTOS (solo consulta; se editan en Clientes) ──
+  // Ficha de Clientes de un nombre escrito en el expediente: CIF o nombre (utils.js) y, si no,
+  // alguno de sus otros nombres (aliases).
+  function clienteDeNombre(nombre, cif) {
+    var c = clienteQueCoincide(clientesLista, nombre, cif);
+    if (c || !nombre) return c;
+    var k = claveCliente(nombre);
+    return clientesLista.filter(function(x) { return (x.aliases || []).some(function(a) { return claveCliente(a) === k; }); })[0] || null;
+  }
+  // Propietario y solicitante del expediente. Si salió de una oferta de la app, mandan los de
+  // la oferta (ya enlazados a su ficha); si no, los nombres y el CIF del expediente.
+  function partesDe(insp) {
+    var f = ofertaDe(insp), o = f ? f.oferta : {};
+    var prop = clientesPorId[o.propietarioId || o.clienteId] || clienteDeNombre(insp.propietario, insp.cif);
+    var sol  = clientesPorId[o.solicitanteId] || (insp.solicitante ? clienteDeNombre(insp.solicitante, '') : null);
+    var partes = [{ papel: 'Propietario', cli: prop, nombre: insp.propietario }];
+    if (sol ? !prop || sol.id !== prop.id : insp.solicitante && claveCliente(insp.solicitante) !== claveCliente(insp.propietario))
+      partes.push({ papel: 'Solicitante', cli: sol, nombre: insp.solicitante });
+    return partes;
+  }
+  function htmlParte(p, asunto) {
+    var c = p.cli;
+    if (!c) return '<div class="cli-parte"><div class="cli-cab"><span class="cli-papel">' + p.papel + '</span> ' + escHtml(p.nombre || '—') +
+      '</div><div class="cli-nota">No está en Clientes.</div></div>';
+    var dir = [c.direccion, [c.cp, c.localidad || c.municipio].filter(Boolean).join(' '), c.provincia].filter(Boolean).join(', ');
+    var cts = contactosDeCliente(c, contactosPorId);
+    var ficha = 'admin-clientes.html?id=' + encodeURIComponent(c.id);
+    return '<div class="cli-parte">' +
+      '<div class="cli-cab"><span class="cli-papel">' + p.papel + '</span> <a href="' + ficha + '" title="Abrir su ficha en Clientes">' + escHtml(c.nombre) + '</a>' +
+        (c.cif ? ' <span class="cli-cif">' + escHtml(c.cif) + '</span>' : '') + '</div>' +
+      (dir ? '<div class="cli-nota">' + escHtml(dir) + '</div>' : '') +
+      (cts.length ? cts.map(function(k) {
+        return '<div class="cli-ct"><b>' + escHtml(k.nombre) + '</b>' + (k.rol ? ' <span class="cli-nota">· ' + escHtml(k.rol) + '</span>' : '') +
+          '<div class="cli-datos">' +
+          (k.email ? '<a href="mailto:' + encodeURIComponent(k.email).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(asunto) + '">' + escHtml(k.email) + '</a>' +
+            '<button type="button" class="cli-copiar" title="Copiar email" data-t="' + escHtml(k.email) + '" onclick="copiarTexto(this.dataset.t,\'Email copiado\')">Copiar</button>' : '') +
+          (k.telefono ? '<a href="tel:' + escHtml(String(k.telefono).replace(/\s+/g, '')) + '">' + escHtml(k.telefono) + '</a>' +
+            '<button type="button" class="cli-copiar" title="Copiar teléfono" data-t="' + escHtml(k.telefono) + '" onclick="copiarTexto(this.dataset.t,\'Teléfono copiado\')">Copiar</button>' : '') +
+          (!k.email && !k.telefono ? '<span class="cli-nota">Sin email ni teléfono</span>' : '') +
+          '</div></div>';
+      }).join('') : '<div class="cli-aviso">Sin contactos · <a href="' + ficha + '">Añadirlos en Clientes</a></div>') +
+    '</div>';
+  }
+  function bloqueCliente(insp) {
+    var asunto = [insp.nRegistro || codigoInsp(insp), insp.nombreInstalacion].filter(Boolean).join(' – ');
+    return '<div class="cli-box"><div class="pg-titulo">Cliente y contactos</div>' +
+      partesDe(insp).map(function(p) { return htmlParte(p, asunto); }).join('') +
+      (insp.gestor ? '<div class="cli-nota" style="margin-top:6px">Gestor según el expediente: ' + escHtml(insp.gestor) + '</div>' : '') +
+    '</div>';
+  }
+
   // Copia referencia y total al formulario; no guarda hasta pulsar Guardar.
   window.rellenarDesdeOferta = function() {
     var insp = inspData.find(function(i){ return i.id === editandoId; });
@@ -631,6 +701,7 @@
       '<div class="chk-row"><label for="f_facturaMandada">Factura mandada</label><input type="checkbox" id="f_facturaMandada"' + (sa.facturaMandada ? ' checked' : '') + '></div>' +
       '<div class="chk-row"><label for="f_finalizado">Expediente finalizado</label><input type="checkbox" id="f_finalizado"' + (sa.finalizado ? ' checked' : '') + '></div>' +
       '<div class="form-row" style="margin-top:12px"><label>Observaciones</label><textarea id="f_obs" placeholder="Notas internas...">' + escHtml(sa.obs || '') + '</textarea></div>' +
+      bloqueCliente(insp) +
       '<div id="pagosBox" class="pg-sec"></div>' +
       '<a class="btn-docs" href="resultado.html?id=' + encodeURIComponent(id) + '">Ver / descargar documentos (Informe, Registro, Certificado) &#8594;</a>';
     renderPagos(sa);
