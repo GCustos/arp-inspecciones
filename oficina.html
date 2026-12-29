@@ -39,6 +39,12 @@
     .chk.yes{color:var(--green)}
     .chk.no{color:var(--border)}
     .vacio{color:var(--border);font-style:italic}
+    .conj-box{margin:4px 0 10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:12px;background:#FAFAF8}
+    .conj-box a{color:var(--gold)}
+    .conj-chk{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer}
+    .conj-chk input,.conj-item input{width:auto}
+    .conj-item{display:flex;align-items:center;gap:6px;padding:5px 0 5px 4px;border-top:1px dashed var(--border);cursor:pointer}
+    .nota-conj{font-size:12px;color:var(--muted);margin-top:4px}
     .lnk-oferta{color:var(--gold);text-decoration:underline;text-underline-offset:2px}
     .ref-sugerida,.ref-sugerida .lnk-oferta{color:var(--muted);font-style:italic}
     .of-app{margin:-4px 0 12px;padding:10px 12px;border:1px dashed var(--gold);border-radius:10px;font-size:12px;line-height:1.5}
@@ -257,6 +263,12 @@
 
   function estadoCobro(sa) {
     sa = sa || {};
+    // Incluido en la factura de otro expediente (factura conjunta): se cobra en el principal.
+    if (sa.facturaEn) {
+      var pr = principalDe(sa);
+      var ep = pr ? estadoCobro(pr.seguimientoAdmin) : { tienePagos: false, cobrado: 0, base: null, pendiente: null, cobrada: false, sinDetalle: false };
+      return Object.assign({}, ep, { incluido: true, principal: pr });
+    }
     var activos = (sa.pagos || []).filter(function(p){ return !p.anulado; });
     var cobrado = activos.reduce(function(s, p){ return s + (num(p.importe) || 0); }, 0);
     // Lo facturado; si no se ha escrito, lo que dirección envió a facturar; si no, la oferta.
@@ -499,7 +511,7 @@
 
   function statsHtml(lista) {
     var total     = lista.filter(function(i){ return i.estado === 'completada'; }).length;
-    var pendCobro = lista.filter(function(i){ return !estadoCobro(i.seguimientoAdmin).cobrada; }).length;
+    var pendCobro = lista.filter(function(i){ var e = estadoCobro(i.seguimientoAdmin); return !e.incluido && !e.cobrada; }).length;
     var cerradas  = lista.filter(function(i){ return i.seguimientoAdmin && i.seguimientoAdmin.finalizado; }).length;
     return '<div class="stats-bar">' +
         '<div class="stat"><div class="stat-val">' + total + '</div><div class="stat-lbl">Completadas</div></div>' +
@@ -549,7 +561,7 @@
           '<td style="font-size:11px;color:var(--muted)">' + (cert ? escHtml(cert) : '—') + '</td>' +
           '<td class="sep"><span style="font-family:monospace;font-size:11px">' + celdaOferta(i, sa) + '</span></td>' +
           '<td style="font-size:12px">' + celdaTotal(i, sa) + '</td>' +
-          '<td style="font-family:monospace;font-size:11px">' + (sa.nFactura ? escHtml(sa.nFactura) : '<span class="vacio">—</span>') + '</td>' +
+          '<td style="font-family:monospace;font-size:11px">' + celdaFactura(sa) + '</td>' +
           '<td><span class="chk ' + (sa.facturaMandada ? 'yes' : 'no') + '">' + (sa.facturaMandada ? '&#10003;' : '&#8212;') + '</span></td>' +
           '<td style="font-size:11px">' + celdaCobro(sa) + '</td>' +
           '<td><span class="chk ' + (sa.finalizado ? 'yes' : 'no') + '">' + (sa.finalizado ? '&#10003;' : '&#8212;') + '</span></td>' +
@@ -687,6 +699,81 @@
     '</div>';
   }
 
+  // ── FACTURA CONJUNTA ──
+  // Una factura que cubre varios expedientes: el principal lleva nº de factura, importe y
+  // cobros, y la lista seguimientoAdmin.incluye = [ids]; cada incluido guarda solo
+  // seguimientoAdmin.facturaEn = id del principal (nº de factura y cobro se leen de él, así
+  // no hay dos copias que puedan no coincidir). Se gestiona desde el principal.
+  function principalDe(sa) {
+    return sa && sa.facturaEn ? inspData.find(function(i){ return i.id === sa.facturaEn; }) || null : null;
+  }
+  function celdaFactura(sa) {
+    if (sa.nFactura) return escHtml(sa.nFactura);
+    var pr = principalDe(sa);
+    if (pr) return '<span class="ref-sugerida" title="Incluido en la factura de ' + escHtml(codigoInsp(pr)) + '">' +
+      escHtml((pr.seguimientoAdmin || {}).nFactura || '?') + ' (en ' + escHtml(codigoInsp(pr)) + ')</span>';
+    return '<span class="vacio">—</span>';
+  }
+  function importeExpediente(i) {
+    var sa = i.seguimientoAdmin || {};
+    var v = num(sa.importeFacturado);
+    if (v === null && sa.facturacion) v = num(sa.facturacion.importe);
+    if (v === null) v = num(sa.ofertaTotal);
+    return v;
+  }
+  // Expedientes que puede incluir la factura de `insp`: completados, del mismo cliente (CIF)
+  // o de la misma oferta, sin factura propia y sin estar ya en la de otro.
+  function candidatosConjunta(insp) {
+    var cif = claveCliente(insp.cif), f = ofertaDe(insp), ofId = f ? f.oferta.id : null;
+    return inspData.filter(function(x) {
+      if (x.id === insp.id || x.estado !== 'completada') return false;
+      var sa = x.seguimientoAdmin || {};
+      if (sa.facturaEn) return sa.facturaEn === insp.id;
+      if (sa.nFactura || (sa.incluye || []).length) return false;
+      var fx = ofertaDe(x);
+      return (cif && claveCliente(x.cif) === cif) || (ofId && fx && fx.oferta.id === ofId);
+    }).sort(function(a, b) { return (b.fechaInspeccion || '') > (a.fechaInspeccion || '') ? 1 : -1; });
+  }
+  function bloqueConjunta(insp) {
+    var sa = insp.seguimientoAdmin || {};
+    if (sa.facturaEn) {
+      var pr = principalDe(sa);
+      return '<div class="conj-box"><b>Incluido en la factura conjunta</b> ' +
+        (pr ? 'nº <b>' + escHtml((pr.seguimientoAdmin || {}).nFactura || '?') + '</b> del expediente <a href="#" onclick="abrirEditar(\'' + escHtml(pr.id) + '\');return false">' +
+          escHtml(codigoInsp(pr)) + ' · ' + escHtml(pr.nombreInstalacion || '') + '</a>' : '(expediente principal no encontrado)') +
+        '<div class="nota-conj">Para sacarlo de esa factura, ábrela desde el expediente principal.</div></div>';
+    }
+    var cands = candidatosConjunta(insp), inc = sa.incluye || [];
+    if (!cands.length && !inc.length) return '';
+    return '<div class="conj-box">' +
+      '<label class="conj-chk"><input type="checkbox" id="f_conjunta"' + (inc.length ? ' checked' : '') + ' onchange="document.getElementById(\'conjLista\').style.display=this.checked?\'\':\'none\';sumaConjunta()"> Esta factura incluye otras inspecciones</label>' +
+      '<div id="conjLista" style="' + (inc.length ? '' : 'display:none') + '">' +
+        (cands.length ? cands.map(function(x) {
+          var imp = importeExpediente(x);
+          return '<label class="conj-item"><input type="checkbox" class="f_inc" value="' + escHtml(x.id) + '"' + (inc.indexOf(x.id) >= 0 ? ' checked' : '') + ' onchange="sumaConjunta()" data-imp="' + (imp !== null ? imp : '') + '"> ' +
+            '<b>' + escHtml(codigoInsp(x)) + '</b> ' + escHtml(x.nombreInstalacion || '') + ' · ' + escHtml(x.tipoAlcance || '') + ' · ' + escHtml(fmtFecha(x.fechaInspeccion || '')) +
+            (imp !== null ? ' · ' + fmtEur(imp) + ' &#8364;' : '') + '</label>';
+        }).join('') : '<div class="nota-conj">No hay otros expedientes del mismo cliente sin facturar.</div>') +
+        '<div class="nota-conj" id="conjSuma"></div>' +
+      '</div></div>';
+  }
+  // Suma orientativa (este + marcados) para rellenar «Importe facturado».
+  window.sumaConjunta = function() {
+    var box = document.getElementById('conjSuma'), chk = document.getElementById('f_conjunta');
+    if (!box) return;
+    var insp = inspData.find(function(i){ return i.id === editandoId; });
+    var marcados = chk && chk.checked ? [].slice.call(document.querySelectorAll('.f_inc:checked')) : [];
+    if (!marcados.length) { box.textContent = ''; return; }
+    var base = insp ? importeExpediente(insp) : null, total = base || 0, falta = base === null;
+    marcados.forEach(function(c) { if (c.dataset.imp === '') falta = true; else total += parseFloat(c.dataset.imp); });
+    box.innerHTML = 'Suma de importes (este + ' + marcados.length + '): <b>' + fmtEur(total) + ' &#8364;</b>' + (falta ? ' · alguno no tiene importe' : '');
+  };
+  function incluidosMarcados() {
+    var chk = document.getElementById('f_conjunta');
+    if (!chk || !chk.checked) return [];
+    return [].slice.call(document.querySelectorAll('.f_inc:checked')).map(function(c) { return c.value; });
+  }
+
   // ── CIERRE Y FACTURACIÓN (facturacion-comun.js) ──
   // Dirección cierra el expediente y lo envía a facturación; oficina ve la nota y el importe.
   function puedeCerrar() { return ['admin', 'director'].indexOf(miUsuario.rol) >= 0; }
@@ -764,6 +851,7 @@
 
   function celdaCobro(sa) {
     var e = estadoCobro(sa);
+    if (e.incluido) return '<span class="vacio" title="Se cobra en la factura del expediente principal">en ' + escHtml(e.principal ? codigoInsp(e.principal) : '?') + '</span>';
     if (e.sinDetalle) return '<span class="cobro-sd" title="Marcada como cobrada antes de existir el registro de pagos">&#10003; sin detalle</span>';
     if (e.cobrada) return '<span class="cobro-ok">&#10003; ' + fmtEur(e.cobrado) + '</span>';
     if (!e.tienePagos && e.pendiente === null) return '<span class="vacio">&#8212;</span>';
@@ -792,6 +880,7 @@
         '<div class="form-row"><label>N&#176; Factura</label><input id="f_nFactura" type="text" value="' + escHtml(sa.nFactura || '') + '" placeholder="FV-2026-001"></div>' +
         '<div class="form-row"><label>Importe facturado &#8364;</label><input id="f_importeFacturado" type="number" step="0.01" min="0" value="' + (num(sa.importeFacturado) !== null ? escHtml(String(sa.importeFacturado)) : '') + '" placeholder="' + (sa.facturacion && num(sa.facturacion.importe) !== null ? 'Enviado a facturar: ' + escHtml(String(sa.facturacion.importe)) : num(sa.ofertaTotal) !== null ? 'Igual que oferta: ' + escHtml(String(sa.ofertaTotal)) : '0.00') + '"></div>' +
       '</div>' +
+      bloqueConjunta(insp) +
       '<div class="chk-row"><label for="f_facturaMandada">Factura mandada</label><input type="checkbox" id="f_facturaMandada"' + (sa.facturaMandada ? ' checked' : '') + '></div>' +
       '<div class="chk-row"><label for="f_finalizado">Expediente finalizado</label><input type="checkbox" id="f_finalizado"' + (sa.finalizado ? ' checked' : '') + '></div>' +
       '<div class="form-row" style="margin-top:12px"><label>Observaciones</label><textarea id="f_obs" placeholder="Notas internas...">' + escHtml(sa.obs || '') + '</textarea></div>' +
@@ -816,6 +905,12 @@
   function renderPagos(sa) {
     var box = document.getElementById('pagosBox');
     if (!box) return;
+    if (sa.facturaEn) {
+      var pr = principalDe(sa);
+      box.innerHTML = '<div class="pg-titulo">Pagos</div><div class="nota-conj">Se cobra en la factura del expediente ' +
+        (pr ? '<a href="#" onclick="abrirEditar(\'' + escHtml(pr.id) + '\');return false">' + escHtml(codigoInsp(pr)) + ' · ' + escHtml(pr.nombreInstalacion || '') + '</a>' : '(no encontrado)') + '.</div>';
+      return;
+    }
     var e = estadoCobro(sa);
     var pagos = (sa.pagos || []).slice().sort(function(a, b){ return (a.fecha || '') < (b.fecha || '') ? -1 : 1; });
     var html = '<div class="pg-titulo">Pagos</div>' +
@@ -926,11 +1021,36 @@
       finalizado:       document.getElementById('f_finalizado').checked,
       obs:              document.getElementById('f_obs').value.trim()
     };
+    var insp = inspData.find(function(i){ return i.id === editandoId; });
+    var esIncluido = !!(insp && (insp.seguimientoAdmin || {}).facturaEn);
+    var antes = esIncluido ? [] : ((insp && insp.seguimientoAdmin && insp.seguimientoAdmin.incluye) || []);
+    var ahora = esIncluido ? [] : incluidosMarcados();
+    if (ahora.length && !campos.nFactura) {
+      btn.disabled = false; btn.textContent = 'Guardar';
+      alert('Para una factura conjunta pon el nº de factura en este expediente (el principal).');
+      return;
+    }
+    if (!esIncluido) campos.incluye = ahora;
+    var principalId = editandoId;
     actualizarSA(editandoId, function(sa) {
       Object.keys(campos).forEach(function(k){ sa[k] = campos[k]; });
+      if (!sa.incluye || !sa.incluye.length) delete sa.incluye;
       // Sin pagos, "cobrada" solo puede venir de la marca antigua: se puede quitar, no poner.
       if (!sa.pagos.some(function(p){ return !p.anulado; })) sa.facturaCobrada = !!(chkSD && chkSD.checked);
     })
+      .then(function() {
+        // Factura conjunta: los que entran apuntan al principal; los que salen dejan de hacerlo.
+        var entran = ahora.filter(function(x) { return antes.indexOf(x) < 0; });
+        var salen  = antes.filter(function(x) { return ahora.indexOf(x) < 0; });
+        return entran.concat(salen).reduce(function(pr, id) {
+          return pr.then(function() {
+            return actualizarSA(id, function(sa) {
+              if (entran.indexOf(id) >= 0) sa.facturaEn = principalId;
+              else if (sa.facturaEn === principalId) delete sa.facturaEn;
+            });
+          });
+        }, Promise.resolve());
+      })
       .then(function() {
         document.getElementById('overlay').classList.remove('open');
         editandoId = null;
