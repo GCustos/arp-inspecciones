@@ -9,6 +9,37 @@
 //   inspeccionesCreadas[{alcance, inspeccionId, instalacionId}].
 var Ofertas = (function() {
 
+  // Normas que se pueden marcar en una oferta de inspección. alcanceApp: a qué alcance de la
+  // app corresponde (null = servicio que ARP factura pero sin módulo de inspección todavía).
+  // El alcance de una oferta se calcula SOLO a partir de qué normas se marcan.
+  var NORMAS = [
+    { ref:'UNE-EN 1176',          partes:'(Partes aplicables)', titulo:'Equipamiento de áreas de juego',                            fecha:'2017', alcanceApp:null },
+    { ref:'UNE-EN 15567',         partes:'(Partes aplicables)', titulo:'Parques de aventura. Recorridos Acrobáticos en Altura.',    fecha:'2021', alcanceApp:'PAA' },
+    { ref:'UNE-EN 16869',         partes:'',                    titulo:'Diseño y construcción de vías ferrata',                    fecha:'2018', alcanceApp:'FER' },
+    { ref:'UNE-EN 12572',         partes:'(Partes aplicables)', titulo:'Estructuras artificiales de escalada',                     fecha:'2017', alcanceApp:'SAE' },
+    { ref:'UNE-EN 14960',         partes:'',                    titulo:'Equipos de juego hinchables',                              fecha:'2019', alcanceApp:null },
+    { ref:'UNE-EN Deportivo',     partes:'(según aplicación)',  titulo:'Equipos deportivos',                                       fecha:'Según Norma', alcanceApp:null },
+    { ref:'UNE-EN ISO 23659:2023',partes:'',                    titulo:'Trampoline Park',                                          fecha:'2023', alcanceApp:null },
+    { ref:'Otras',                partes:'',                    titulo:'Otras normativas aplicables',                              fecha:'', alcanceApp:null }
+  ];
+
+  function normaDeAlcance(alcance) { return NORMAS.filter(function(n) { return n.alcanceApp === alcance; })[0] || null; }
+
+  // Nº de juegos (tipo 'R', sin auxiliares) de una inspección. circuitos/juegos pueden venir
+  // como array o como mapa (formato antiguo).
+  function juegosInspeccion(insp) {
+    var circuitos = insp && insp.circuitos;
+    if (!circuitos) return 0;
+    if (!Array.isArray(circuitos)) circuitos = Object.values(circuitos);
+    return circuitos.reduce(function(s, c) {
+      var juegos = c && c.juegos;
+      if (!juegos) return s;
+      if (!Array.isArray(juegos)) juegos = Object.values(juegos);
+      return s + juegos.filter(function(j) { return j && j.tipo === 'R'; }).length;
+    }, 0);
+  }
+
+
   // Instalaciones de la oferta: la lista de una oferta conjunta o, si no, la única.
   function instalaciones(o) {
     if (o.instalaciones && o.instalaciones.length) return o.instalaciones;
@@ -73,7 +104,19 @@ var Ofertas = (function() {
   // enlazada (inspeccionesCreadas). Lo único que se guarda de cada línea es el mes previsto,
   // en o.previsto['instalacionId|ALCANCE'] = 'AAAA-MM'.
   var ESTADO_LINEA = { borrador: 'asignada', en_curso: 'en_curso', completada: 'completada' };
-  var ETIQUETA_LINEA = { pendiente: 'Pendiente', asignada: 'Asignada', en_curso: 'En curso', completada: 'Completada', borrada: 'Inspección borrada' };
+  var ETIQUETA_LINEA = { pendiente: 'Pendiente', asignada: 'Asignada', en_curso: 'En curso', completada: 'Completada',
+    enviada_fact: 'Enviada a facturación', facturada: 'Facturada', borrada: 'Inspección borrada' };
+  // Estados en los que la inspección ya está hecha (no cuenta como atrasada).
+  var HECHAS = { completada: true, enviada_fact: true, facturada: true };
+
+  // Tras completarse: enviada a facturación (seguimientoAdmin.facturacion, la pone dirección)
+  // y facturada (oficina puso nº de factura, o va incluida en la factura de otro expediente).
+  function estadoFacturacion(sa) {
+    sa = sa || {};
+    if (sa.nFactura || sa.facturaEn) return 'facturada';
+    if (sa.facturacion && sa.facturacion.enviada) return 'enviada_fact';
+    return '';
+  }
 
   function claveLinea(instalacionId, alcance) { return instalacionId + '|' + alcance; }
 
@@ -115,6 +158,7 @@ var Ofertas = (function() {
         var ult = ya.length ? ya[ya.length - 1] : null;
         var insp = ult ? porId[ult.inspeccionId] || null : null;
         var estado = !ult ? 'pendiente' : !insp ? (ctx.inspecciones ? 'borrada' : 'asignada') : (ESTADO_LINEA[insp.estado] || 'asignada');
+        if (estado === 'completada') estado = estadoFacturacion(insp.seguimientoAdmin) || estado;
         var candidata = null;
         if (!ult) {
           candidata = (ctx.inspecciones || []).filter(function(i) {
@@ -140,10 +184,41 @@ var Ofertas = (function() {
   }
   // Mes previsto ya pasado y la línea sin completar.
   function lineaAtrasada(l, hoyAAAAMM) {
-    return !!l.previsto && l.estado !== 'completada' && l.previsto < hoyAAAAMM;
+    return !!l.previsto && !HECHAS[l.estado] && l.previsto < hoyAAAAMM;
+  }
+  function lineaHecha(l) { return !!HECHAS[l.estado]; }
+
+  // «Facturado X de Y» de una oferta: líneas facturadas / total.
+  function resumenFacturado(ls) {
+    return { facturadas: ls.filter(function(l) { return l.estado === 'facturada'; }).length, total: ls.length };
+  }
+
+  // ── CIERRE: lo que se ofertó frente a lo inspeccionado ──
+  // Juegos ofertados: los que se usaron al calcular la tarifa de esa instalación y norma
+  // (o.tarifaCalculo; null si la oferta no se calculó con tarifa o el servicio no va por
+  // unidades). Si no coinciden y hay tarifas (tarifas.js), el ajuste que saldría con la
+  // tarifa ACTUAL (sin IVA): orienta, no cambia nada.
+  //   → { ofertados, inspeccionados, importe (con IVA), parcial, ajuste:{sinIva, detalle}|null, variosAlcances }
+  function datosCierre(o, instalacionId, alcance, inspeccionados, tarifas) {
+    var norma = normaDeAlcance(alcance);
+    var tc = norma ? (o.tarifaCalculo || []).filter(function(r) { return r.instalacionId === instalacionId && r.norma === norma.ref; })[0] : null;
+    var ofertados = tc && tc.unidades != null ? tc.unidades : null;
+    var imp = importeInstalacion(o, instalacionId);
+    var ajuste = null;
+    if (ofertados !== null && inspeccionados !== ofertados && tarifas && typeof Tarifas !== 'undefined') {
+      var sv = Tarifas.servicioDeNorma(tarifas, norma.ref);
+      var a = sv && Tarifas.calcular(tarifas, sv, { unidades: ofertados, opcion: tc.opcion });
+      var b = sv && Tarifas.calcular(tarifas, sv, { unidades: inspeccionados, opcion: tc.opcion });
+      if (a && b) ajuste = { sinIva: Math.round((b.total - a.total) * 100) / 100, detalle: b.detalle };
+    }
+    return { ofertados: ofertados, inspeccionados: inspeccionados, importe: imp.total, parcial: imp.parcial,
+             ajuste: ajuste, variosAlcances: (o.alcances || []).length > 1 };
   }
 
   return {
+    NORMAS: NORMAS,
+    normaDeAlcance: normaDeAlcance,
+    juegosInspeccion: juegosInspeccion,
     instalaciones: instalaciones,
     refBase: refBase,
     indice: indice,
@@ -153,6 +228,10 @@ var Ofertas = (function() {
     inspeccionesEnlazadas: inspeccionesEnlazadas,
     lineas: lineas,
     mesTexto: mesTexto,
-    lineaAtrasada: lineaAtrasada
+    lineaAtrasada: lineaAtrasada,
+    lineaHecha: lineaHecha,
+    estadoFacturacion: estadoFacturacion,
+    resumenFacturado: resumenFacturado,
+    datosCierre: datosCierre
   };
 })();

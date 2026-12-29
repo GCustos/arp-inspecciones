@@ -106,6 +106,9 @@
     .ln-en_curso{background:#FFF3E0;color:#E65100}
     .ln-completada{background:#E8F5E9;color:var(--green)}
     .ln-borrada,.ln-tarde{background:#FFEBEE;color:var(--red)}
+    .ln-enviada_fact{background:#FFF8E1;color:#9A6B00}
+    .ln-facturada{background:#E0F2F1;color:#00695C}
+    .ln-resumen{padding:8px 14px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--border)}
     .ln-pie{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
     .ln-mes{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px}
     .ln-mes input{padding:5px 8px;border:1.5px solid var(--border);border-radius:8px;font-family:inherit;font-size:12px}
@@ -147,7 +150,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
 <script src="utils.js?v=6"></script>
 <script src="tarifas.js?v=2"></script>
-<script src="ofertas-comun.js?v=2"></script>
+<script src="ofertas-comun.js?v=3"></script>
+<script src="facturacion-comun.js?v=1"></script>
 <script src="logo.js"></script>
 <script>
 if (!firebase.apps.length) {
@@ -174,16 +178,7 @@ var ofertaCache   = null; // datos de la oferta en vista detalle
 // calcula SOLO a partir de qué normas se marcan aquí — nunca es un campo aparte que
 // alguien pueda desincronizar a mano. Añadir un alcance nuevo en el futuro (ej.
 // hinchables) es solo rellenar este campo en la fila correspondiente, nada más que tocar.
-var NORMAS = [
-  { ref:'UNE-EN 1176',          partes:'(Partes aplicables)', titulo:'Equipamiento de áreas de juego',                            fecha:'2017', alcanceApp:null },
-  { ref:'UNE-EN 15567',         partes:'(Partes aplicables)', titulo:'Parques de aventura. Recorridos Acrobáticos en Altura.',    fecha:'2021', alcanceApp:'PAA' },
-  { ref:'UNE-EN 16869',         partes:'',                    titulo:'Diseño y construcción de vías ferrata',                    fecha:'2018', alcanceApp:'FER' },
-  { ref:'UNE-EN 12572',         partes:'(Partes aplicables)', titulo:'Estructuras artificiales de escalada',                     fecha:'2017', alcanceApp:'SAE' },
-  { ref:'UNE-EN 14960',         partes:'',                    titulo:'Equipos de juego hinchables',                              fecha:'2019', alcanceApp:null },
-  { ref:'UNE-EN Deportivo',     partes:'(según aplicación)',  titulo:'Equipos deportivos',                                       fecha:'Según Norma', alcanceApp:null },
-  { ref:'UNE-EN ISO 23659:2023',partes:'',                    titulo:'Trampoline Park',                                          fecha:'2023', alcanceApp:null },
-  { ref:'Otras',                partes:'',                    titulo:'Otras normativas aplicables',                              fecha:'', alcanceApp:null }
-];
+var NORMAS = Ofertas.NORMAS; // ofertas-comun.js (también lo usa oficina)
 
 var PARTIDAS = [
   'Inspección técnica conforme a normas de referencia',
@@ -984,17 +979,7 @@ function sincronizarFilasInst() {
 // "Unidades" de la primera partida (solo orienta, sigue siendo editable: el nº de juegos
 // puede haber cambiado); el desglose se muestra bajo la tabla.
 function primeraUd() { var tr = filaNormal(); return tr ? tr.querySelector('.inp-ud') : null; }
-function contarJuegos(insp) {
-  var circuitos = insp.circuitos;
-  if (!circuitos) return 0;
-  if (!Array.isArray(circuitos)) circuitos = Object.values(circuitos);
-  return circuitos.reduce(function(s, c) {
-    var juegos = c.juegos;
-    if (!juegos) return s;
-    if (!Array.isArray(juegos)) juegos = Object.values(juegos);
-    return s + juegos.filter(function(j) { return j.tipo === 'R'; }).length;
-  }, 0);
-}
+var contarJuegos = Ofertas.juegosInspeccion; // ofertas-comun.js
 var juegosCache = {}; // instalacionId → Promise de [{alcance, juegos, fecha}]
 function juegosDe(instalacionId) {
   if (!juegosCache[instalacionId]) juegosCache[instalacionId] = db.collection('inspecciones').where('instalacionId', '==', instalacionId).get().then(function(snap) {
@@ -1527,7 +1512,8 @@ function resumenInsp(d) {
   var x = d.data();
   return { id: d.id, instalacionId: x.instalacionId || '', tipoAlcance: x.tipoAlcance || '', estado: x.estado || '',
     fechaInspeccion: x.fechaInspeccion || '', fechaCreacion: x.fechaCreacion || null, nRegistro: x.nRegistro || '',
-    inspectorNombre: x.inspectorNombre || '', inspector2Nombre: x.inspector2Nombre || '' };
+    inspectorNombre: x.inspectorNombre || '', inspector2Nombre: x.inspector2Nombre || '',
+    juegos: Ofertas.juegosInspeccion(x), seguimientoAdmin: x.seguimientoAdmin || {} };
 }
 
 // Inspecciones de las instalaciones de estas ofertas (y las enlazadas, aunque no estén ahí),
@@ -1566,8 +1552,18 @@ function htmlLinea(l, o, conNombre) {
   var atrasada = Ofertas.lineaAtrasada(l, hoyMes);
   var args = '\'' + o.id + '\',\'' + escHtml(l.clave) + '\'';
   var accion = '';
+  var cierre = '';
   if (l.inspeccion) {
     accion = '<a class="btn-sec ln-btn" href="resultado.html?id=' + encodeURIComponent(l.inspeccionId) + '">Ver inspección</a>';
+    lineasPorInsp[l.inspeccionId] = { o: o, l: l };
+    var sa = l.inspeccion.seguimientoAdmin || {};
+    if (sa.facturacion) {
+      cierre = Facturacion.htmlResumen(sa, puedeAsignar() ? 'deshacerCierre(\'' + l.inspeccionId + '\')' : '');
+    } else if (l.estado === 'completada') {
+      if (puedeAsignar()) accion = '<button type="button" class="btn-ok ln-btn" onclick="abrirCierre(\'' + l.inspeccionId + '\')">Cerrar y enviar a facturación</button>' + accion;
+      else accion = '<span class="nota-campo">Pendiente de cierre (dirección)</span>' + accion;
+    }
+    cierre = '<div id="cierre-' + l.inspeccionId + '">' + cierre + '</div>';
   } else {
     if (l.candidata) {
       var c = l.candidata;
@@ -1582,7 +1578,7 @@ function htmlLinea(l, o, conNombre) {
       accion += '<span class="nota-campo">La asigna dirección</span>';
     }
   }
-  var mes = l.estado === 'completada'
+  var mes = Ofertas.lineaHecha(l)
     ? (l.previsto ? '<span class="nota-campo">Previsto: ' + escHtml(Ofertas.mesTexto(l.previsto)) + '</span>' : '')
     : '<label class="ln-mes">Mes previsto <input type="month" value="' + escHtml(l.previsto) + '" onchange="cambiarPrevisto(' + args + ',this.value)"></label>';
   return '<div class="ln' + (atrasada ? ' ln-atrasada' : '') + '">' +
@@ -1591,14 +1587,55 @@ function htmlLinea(l, o, conNombre) {
       (atrasada ? '<span class="ln-estado ln-tarde">Atrasada</span>' : '') + '</div>' +
     (quien ? '<div class="nota-campo">' + escHtml(quien) + '</div>' : '') +
     '<div class="ln-pie">' + mes + '<div class="ln-acc">' + accion + '</div></div>' +
+    cierre +
   '</div>';
+}
+
+// ─── CIERRE Y ENVÍO A FACTURACIÓN (facturacion-comun.js) ────────────────────
+// Línea completada → dirección compara juegos ofertados/inspeccionados, fija importe y nota,
+// y la envía a facturación (se guarda en la inspección; oficina la ve en su bandeja).
+var lineasPorInsp = {}; // inspeccionId → {o, l} de las líneas pintadas
+function datosCierreLinea(inspId) {
+  var x = lineasPorInsp[inspId];
+  if (!x) return null;
+  var d = Ofertas.datosCierre(x.o, x.l.instalacionId, x.l.alcance, x.l.inspeccion.juegos, tarifas);
+  d.conOferta = true;
+  return { x: x, d: d };
+}
+function abrirCierre(inspId) {
+  var c = datosCierreLinea(inspId), cont = document.getElementById('cierre-' + inspId);
+  if (!c || !cont) return;
+  cont.innerHTML = Facturacion.htmlFormulario('c' + inspId, c.d, 'enviarCierre(\'' + inspId + '\')');
+  var nota = document.getElementById('c' + inspId + '_fcNota');
+  if (nota) nota.focus();
+}
+function enviarCierre(inspId) {
+  var c = datosCierreLinea(inspId);
+  if (!c) return;
+  var datos = Facturacion.leer('c' + inspId);
+  if (datos.error) { showToast(datos.error); return; }
+  var oferta = { id: c.x.o.id, nOferta: c.x.o.nOferta, importe: c.d.importe };
+  Facturacion.enviar(db, inspId, datos, c.d, oferta, usuarioActual, c.x.l.inspeccion.seguimientoAdmin).then(function() {
+    showToast('Enviada a facturación');
+    repintarTrasCambio(c.x.o.id);
+  }).catch(function(e) { showToast('Error: ' + e.message); });
+}
+function deshacerCierre(inspId) {
+  var x = lineasPorInsp[inspId];
+  if (!x || !confirm('¿Deshacer el envío a facturación? Volverá a quedar pendiente de cierre.')) return;
+  Facturacion.deshacer(db, inspId, x.l.inspeccion.seguimientoAdmin).then(function() {
+    showToast('Envío deshecho');
+    repintarTrasCambio(x.o.id);
+  }).catch(function(e) { showToast('Error: ' + e.message); });
 }
 
 function pintarLineasOferta(id, o, ctx) {
   var cont = document.getElementById('lineasOferta');
   if (!cont) return; // ya se salió del detalle
   var conj = instalacionesDeOferta(o).length > 1;
-  cont.innerHTML = Ofertas.lineas(Object.assign({ id: id }, o), ctx).map(function(l) { return htmlLinea(l, Object.assign({ id: id }, o), conj); }).join('');
+  var oo = Object.assign({ id: id }, o), ls = Ofertas.lineas(oo, ctx), rf = Ofertas.resumenFacturado(ls);
+  cont.innerHTML = (ls.length > 1 ? '<div class="ln-resumen">Facturado <b>' + rf.facturadas + ' de ' + rf.total + '</b></div>' : '') +
+    ls.map(function(l) { return htmlLinea(l, oo, conj); }).join('');
 }
 
 function ofertaEnMemoria(id) {
@@ -1656,8 +1693,10 @@ function pintarPendientes() {
   if (!pend || vistaActual !== 'pendientes') return;
   var filas = [];
   pend.ofertas.forEach(function(o) { Ofertas.lineas(o, pend.ctx).forEach(function(l) { filas.push({ o: o, l: l }); }); });
-  var nComp = filas.filter(function(f) { return f.l.estado === 'completada'; }).length;
-  if (!verCompletadas) filas = filas.filter(function(f) { return f.l.estado !== 'completada'; });
+  // Por defecto, lo que aún pide algo: sin hacer, o hecha pero sin enviar a facturación.
+  var cerrada = function(l) { return l.estado === 'enviada_fact' || l.estado === 'facturada'; };
+  var nComp = filas.filter(function(f) { return cerrada(f.l); }).length;
+  if (!verCompletadas) filas = filas.filter(function(f) { return !cerrada(f.l); });
   var seg = function(o) { return o.fechaCreacion ? o.fechaCreacion.seconds : 0; };
   filas.sort(function(a, b) {
     var pa = a.l.previsto || '9999', pb = b.l.previsto || '9999';
@@ -1665,12 +1704,16 @@ function pintarPendientes() {
   });
   var html = '<div class="toolbar" style="margin-bottom:12px;flex-wrap:wrap;align-items:center">' +
     '<span class="nota-campo" style="margin:0">' + filas.length + ' línea' + (filas.length === 1 ? '' : 's') + ' de ' + pend.ofertas.length + ' oferta' + (pend.ofertas.length === 1 ? '' : 's') + ' aceptada' + (pend.ofertas.length === 1 ? '' : 's') + '</span>' +
-    (nComp ? '<label class="chk-inline" style="margin-left:auto"><input type="checkbox"' + (verCompletadas ? ' checked' : '') + ' onchange="verCompletadas=this.checked;pintarPendientes()"> Ver también las completadas (' + nComp + ')</label>' : '') +
+    (nComp ? '<label class="chk-inline" style="margin-left:auto"><input type="checkbox"' + (verCompletadas ? ' checked' : '') + ' onchange="verCompletadas=this.checked;pintarPendientes()"> Ver también las enviadas a facturación y facturadas (' + nComp + ')</label>' : '') +
   '</div>';
   if (!filas.length) html += '<div class="empty-state">No hay inspecciones pendientes de ofertas aceptadas.</div>';
+  // «Facturado X de Y» de cada oferta conjunta, junto a su número.
+  var resumenDe = {};
+  pend.ofertas.forEach(function(o) { var ls = Ofertas.lineas(o, pend.ctx); if (ls.length > 1) resumenDe[o.id] = Ofertas.resumenFacturado(ls); });
   html += filas.map(function(f) {
     return '<div class="form-card ln-tarjeta">' +
-      '<div class="ln-oferta" onclick="mostrarDetalle(\'' + f.o.id + '\')" title="Abrir la oferta"><span class="oferta-num">' + escHtml(f.o.nOferta || '') + '</span> · ' + escHtml(f.o.solicitanteNombre || f.o.clienteNombre || '') + '</div>' +
+      '<div class="ln-oferta" onclick="mostrarDetalle(\'' + f.o.id + '\')" title="Abrir la oferta"><span class="oferta-num">' + escHtml(f.o.nOferta || '') + '</span> · ' + escHtml(f.o.solicitanteNombre || f.o.clienteNombre || '') +
+        (resumenDe[f.o.id] ? ' · facturado ' + resumenDe[f.o.id].facturadas + ' de ' + resumenDe[f.o.id].total : '') + '</div>' +
       htmlLinea(f.l, f.o, true) +
     '</div>';
   }).join('');

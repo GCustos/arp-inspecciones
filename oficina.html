@@ -8,6 +8,15 @@
   <link rel="stylesheet" href="styles.css">
   <style>
     .content{padding:16px;max-width:1400px;margin:0 auto}
+    .bandeja{background:#FFFCF5;border:1.5px solid var(--gold);border-radius:12px;padding:12px 16px;margin-bottom:14px}
+    .bandeja-tit{font-size:12px;font-weight:700;color:var(--gold);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
+    .bandeja-item{padding:8px 0;border-top:1px solid var(--border);cursor:pointer;font-size:13px}
+    .bandeja-item:first-of-type{border-top:none}
+    .bandeja-item:hover{background:#FFF6E0}
+    .bandeja-cab{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .bandeja-imp{margin-left:auto;font-weight:700}
+    .bandeja-sub{font-size:11px;color:var(--muted)}
+    .bandeja-nota{margin-top:3px;font-size:12px;white-space:pre-wrap;border-left:3px solid var(--gold);padding-left:8px}
     .stats-bar{display:flex;gap:24px;background:white;border:1px solid var(--border);border-radius:12px;padding:14px 20px;margin-bottom:18px;flex-wrap:wrap}
     .stat{display:flex;flex-direction:column;gap:2px}
     .stat-val{font-size:22px;font-weight:700;color:var(--dark);line-height:1}
@@ -158,7 +167,9 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="utils.js?v=7"></script>
-<script src="ofertas-comun.js?v=2"></script>
+<script src="tarifas.js?v=2"></script>
+<script src="ofertas-comun.js?v=3"></script>
+<script src="facturacion-comun.js?v=1"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -214,11 +225,18 @@
   var alcancesConfig = []; // [[valor, texto]] desde config/empresa.alcances
   var vistaDep    = 'inspeccion'; // 'inspeccion' | 'proyecto'
   var miEmail     = '';
+  var miUsuario   = { email: '', nombre: '', rol: '' };
+  var tarifasOf   = null; // config/tarifas, para valorar la diferencia de juegos al cerrar
 
   initAuth({
     roles: ['admin', 'director', 'proyecto', 'oficina'],
     onDenied: 'message',
-    onReady: function(user, ud) { miEmail = user.email; cargar(); }
+    onReady: function(user, ud) {
+      miEmail = user.email;
+      miUsuario = { email: user.email, nombre: ud.nombre || '', rol: ud.rol || '' };
+      Tarifas.cargar(db).then(function(t) { tarifasOf = t; }).catch(function() {});
+      cargar();
+    }
   });
 
   // ── COBROS ──
@@ -241,7 +259,9 @@
     sa = sa || {};
     var activos = (sa.pagos || []).filter(function(p){ return !p.anulado; });
     var cobrado = activos.reduce(function(s, p){ return s + (num(p.importe) || 0); }, 0);
+    // Lo facturado; si no se ha escrito, lo que dirección envió a facturar; si no, la oferta.
     var base = num(sa.importeFacturado);
+    if (base === null && sa.facturacion) base = num(sa.facturacion.importe);
     if (base === null) base = num(sa.ofertaTotal);
     var e = { tienePagos: activos.length > 0, cobrado: cobrado, base: base, pendiente: null, cobrada: false, sinDetalle: false };
     if (base !== null) e.pendiente = Math.round((base - cobrado) * 100) / 100;
@@ -472,7 +492,7 @@
       ? listaVer.length + ' expediente' + (listaVer.length !== 1 ? 's' : '') + ' con ' + n + ' filtro' + (n !== 1 ? 's' : '')
       : '';
     var vacio = 'No hay expedientes' + (esProy ? ' de Proyecto' : '') + (n ? ' con estos filtros' : '') + '.';
-    document.getElementById('resultados').innerHTML = statsHtml(listaVer) + tablaHtml(listaVer, vacio);
+    document.getElementById('resultados').innerHTML = bandejaHtml(listaVer) + statsHtml(listaVer) + tablaHtml(listaVer, vacio);
   }
 
   window.setDep = function(dep) { vistaDep = dep; renderResultados(); };
@@ -667,6 +687,71 @@
     '</div>';
   }
 
+  // ── CIERRE Y FACTURACIÓN (facturacion-comun.js) ──
+  // Dirección cierra el expediente y lo envía a facturación; oficina ve la nota y el importe.
+  function puedeCerrar() { return ['admin', 'director'].indexOf(miUsuario.rol) >= 0; }
+  function datosCierreInsp(insp) {
+    var juegos = Ofertas.juegosInspeccion(insp), f = ofertaDe(insp);
+    if (f) {
+      var d = Ofertas.datosCierre(f.oferta, f.instalacionId, insp.tipoAlcance, juegos, tarifasOf);
+      d.conOferta = true;
+      return { d: d, oferta: { id: f.oferta.id, nOferta: f.oferta.nOferta, importe: d.importe } };
+    }
+    // Sin oferta en la app: lo que diga el expediente.
+    var sa = insp.seguimientoAdmin || {};
+    return { d: { ofertados: null, inspeccionados: juegos, importe: num(sa.ofertaTotal) }, oferta: null };
+  }
+  function bloqueCierre(insp) {
+    var sa = insp.seguimientoAdmin || {};
+    if (sa.facturacion) return Facturacion.htmlResumen(sa, puedeCerrar() ? 'deshacerCierreOf()' : '');
+    if (insp.estado !== 'completada' || !puedeCerrar()) return '';
+    return Facturacion.htmlFormulario('of', datosCierreInsp(insp).d, 'enviarCierreOf()');
+  }
+  function trasCambioSA(id, sa) {
+    var insp = inspData.find(function(i){ return i.id === id; });
+    if (insp) insp.seguimientoAdmin = sa;
+    if (editandoId === id && insp) document.getElementById('cierreBox').innerHTML = bloqueCierre(insp);
+    render();
+  }
+  window.enviarCierreOf = function() {
+    var id = editandoId, insp = inspData.find(function(i){ return i.id === id; });
+    if (!insp) return;
+    var datos = Facturacion.leer('of');
+    if (datos.error) { showToast(datos.error); return; }
+    var c = datosCierreInsp(insp);
+    Facturacion.enviar(db, id, datos, c.d, c.oferta, miUsuario, insp.seguimientoAdmin).then(function(sa) {
+      showToast('Enviado a facturación');
+      trasCambioSA(id, sa);
+    }).catch(function(e) { alert('Error: ' + e.message); });
+  };
+  window.deshacerCierreOf = function() {
+    var id = editandoId, insp = inspData.find(function(i){ return i.id === id; });
+    if (!insp || !confirm('¿Deshacer el envío a facturación?')) return;
+    Facturacion.deshacer(db, id, insp.seguimientoAdmin).then(function(sa) {
+      showToast('Envío deshecho');
+      trasCambioSA(id, sa);
+    }).catch(function(e) { alert('Error: ' + e.message); });
+  };
+
+  // Bandeja «Pendiente de facturar»: enviados por dirección y aún sin nº de factura.
+  function bandejaHtml(lista) {
+    var pend = lista.filter(function(i) { return Ofertas.estadoFacturacion(i.seguimientoAdmin) === 'enviada_fact'; });
+    if (!pend.length) return '';
+    pend.sort(function(a, b) { return a.seguimientoAdmin.facturacion.enviada < b.seguimientoAdmin.facturacion.enviada ? -1 : 1; });
+    return '<div class="bandeja"><div class="bandeja-tit">Pendiente de facturar <span class="dep-n">' + pend.length + '</span></div>' +
+      pend.map(function(i) {
+        var f = i.seguimientoAdmin.facturacion;
+        return '<div class="bandeja-item" onclick="abrirEditar(\'' + escHtml(i.id) + '\')">' +
+          '<div class="bandeja-cab"><b>' + escHtml(codigoInsp(i)) + '</b> ' + escHtml(i.nombreInstalacion || '') +
+            ' <span class="badge-alcance badge-' + (i.tipoAlcance || '').toLowerCase() + '">' + escHtml(i.tipoAlcance || '') + '</span>' +
+            '<span class="bandeja-imp">' + Facturacion.eur(f.importe) + ' &#8364;</span></div>' +
+          '<div class="bandeja-sub">Enviado ' + escHtml(fmtFecha(String(f.enviada || '').slice(0, 10))) + (f.porNombre ? ' por ' + escHtml(f.porNombre) : '') +
+            (f.ofertaRef ? ' · Oferta ' + escHtml(f.ofertaRef) : '') + '</div>' +
+          (f.nota ? '<div class="bandeja-nota">' + escHtml(f.nota) + '</div>' : '') +
+        '</div>';
+      }).join('') + '</div>';
+  }
+
   // Copia referencia y total al formulario; no guarda hasta pulsar Guardar.
   window.rellenarDesdeOferta = function() {
     var insp = inspData.find(function(i){ return i.id === editandoId; });
@@ -697,6 +782,7 @@
       (insp.fechaInspeccion || '') + (insp.resultado ? ' · ' + insp.resultado : '') +
       (insp.nRegistro ? ' · ' + insp.nRegistro : '');
     document.getElementById('modalBody').innerHTML =
+      '<div id="cierreBox">' + bloqueCierre(insp) + '</div>' +
       '<div class="form-2col">' +
         '<div class="form-row"><label>Oferta Ref</label><input id="f_ofertaRef" type="text" value="' + escHtml(sa.ofertaRef || '') + '" placeholder="260109/JM/0/Rev.0"></div>' +
         '<div class="form-row"><label>Total &#8364;</label><input id="f_ofertaTotal" type="number" step="0.01" min="0" value="' + (sa.ofertaTotal != null && sa.ofertaTotal !== '' ? escHtml(String(sa.ofertaTotal)) : '') + '" placeholder="0.00"></div>' +
@@ -704,7 +790,7 @@
       bloqueOferta(insp) +
       '<div class="form-2col">' +
         '<div class="form-row"><label>N&#176; Factura</label><input id="f_nFactura" type="text" value="' + escHtml(sa.nFactura || '') + '" placeholder="FV-2026-001"></div>' +
-        '<div class="form-row"><label>Importe facturado &#8364;</label><input id="f_importeFacturado" type="number" step="0.01" min="0" value="' + (num(sa.importeFacturado) !== null ? escHtml(String(sa.importeFacturado)) : '') + '" placeholder="' + (num(sa.ofertaTotal) !== null ? 'Igual que oferta: ' + escHtml(String(sa.ofertaTotal)) : '0.00') + '"></div>' +
+        '<div class="form-row"><label>Importe facturado &#8364;</label><input id="f_importeFacturado" type="number" step="0.01" min="0" value="' + (num(sa.importeFacturado) !== null ? escHtml(String(sa.importeFacturado)) : '') + '" placeholder="' + (sa.facturacion && num(sa.facturacion.importe) !== null ? 'Enviado a facturar: ' + escHtml(String(sa.facturacion.importe)) : num(sa.ofertaTotal) !== null ? 'Igual que oferta: ' + escHtml(String(sa.ofertaTotal)) : '0.00') + '"></div>' +
       '</div>' +
       '<div class="chk-row"><label for="f_facturaMandada">Factura mandada</label><input type="checkbox" id="f_facturaMandada"' + (sa.facturaMandada ? ' checked' : '') + '></div>' +
       '<div class="chk-row"><label for="f_finalizado">Expediente finalizado</label><input type="checkbox" id="f_finalizado"' + (sa.finalizado ? ' checked' : '') + '></div>' +
