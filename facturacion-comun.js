@@ -68,6 +68,7 @@ var Facturacion = (function() {
       htmlJuegos(d) +
       (d.parcial ? '<div class="fc-nota-campo">Oferta conjunta: el importe es el de la línea de esta instalación.</div>' : '') +
       (d.variosAlcances ? '<div class="fc-nota-campo">La oferta incluye varios alcances: si se facturan juntos, ajusta el importe de cada uno.</div>' : '') +
+      (d.aviso ? '<div class="fc-nota-campo">' + escHtml(d.aviso) + '</div>' : '') +
       '<div class="fc-fila">' +
         '<label>Importe a facturar (IVA incl.)<input type="number" step="0.01" min="0" id="' + pref + '_fcImporte" value="' + (d.importe != null ? d.importe : '') + '"></label>' +
       '</div>' +
@@ -109,8 +110,17 @@ var Facturacion = (function() {
     '</div>';
   }
 
+  // Dónde se guarda: un id de inspección (→ inspecciones/{id}.seguimientoAdmin) o, para lo
+  // que no es una inspección (proyectos de una oferta), {ref: DocumentReference, base:
+  // 'seguimientoProyectos.p0'}: el mismo bloque, en otro sitio.
+  function destinoDe(db, destino) {
+    return typeof destino === 'string'
+      ? { ref: db.collection('inspecciones').doc(destino), base: 'seguimientoAdmin' }
+      : destino;
+  }
+
   /**
-   * Guarda el envío en la inspección. Si el expediente aún no tiene «Oferta Ref» o «Total»,
+   * Guarda el envío en la inspección (o en el destino indicado, ver destinoDe). Si el expediente aún no tiene «Oferta Ref» o «Total»,
    * los rellena con los de la oferta (oficina los usa para el cobro).
    *  datos: {importe, nota} (leer) · d: datos del cierre · oferta: {id, nOferta, importe}|null
    *  usuario: {email, nombre} · sa: seguimientoAdmin actual
@@ -118,6 +128,7 @@ var Facturacion = (function() {
    */
   function enviar(db, inspId, datos, d, oferta, usuario, sa) {
     sa = sa || {};
+    var dst = destinoDe(db, inspId), B = dst.base + '.';
     var f = {
       enviada: new Date().toISOString(), por: usuario.email || '', porNombre: usuario.nombre || '',
       importe: datos.importe, nota: datos.nota || '',
@@ -125,21 +136,23 @@ var Facturacion = (function() {
       juegosInspeccionados: d && d.inspeccionados != null ? d.inspeccionados : null,
       ofertaId: oferta ? oferta.id : '', ofertaRef: oferta ? oferta.nOferta || '' : ''
     };
-    var upd = { 'seguimientoAdmin.facturacion': f };
+    var upd = {};
+    upd[B + 'facturacion'] = f;
     var nuevo = Object.assign({}, sa, { facturacion: f });
-    if (oferta && !sa.ofertaRef && oferta.nOferta) { upd['seguimientoAdmin.ofertaRef'] = oferta.nOferta; nuevo.ofertaRef = oferta.nOferta; }
+    if (oferta && !sa.ofertaRef && oferta.nOferta) { upd[B + 'ofertaRef'] = oferta.nOferta; nuevo.ofertaRef = oferta.nOferta; }
     if (oferta && (sa.ofertaTotal == null || sa.ofertaTotal === '') && oferta.importe != null) {
-      upd['seguimientoAdmin.ofertaTotal'] = oferta.importe; nuevo.ofertaTotal = oferta.importe;
+      upd[B + 'ofertaTotal'] = oferta.importe; nuevo.ofertaTotal = oferta.importe;
     }
-    return db.collection('inspecciones').doc(inspId).update(upd).then(function() { return nuevo; });
+    return dst.ref.update(upd).then(function() { return nuevo; });
   }
 
   // Quita el envío (error al enviar). Solo mientras no haya factura.
   function deshacer(db, inspId, sa) {
     var nuevo = Object.assign({}, sa || {});
     delete nuevo.facturacion;
-    return db.collection('inspecciones').doc(inspId).update({ 'seguimientoAdmin.facturacion': firebase.firestore.FieldValue.delete() })
-      .then(function() { return nuevo; });
+    var dst = destinoDe(db, inspId), upd = {};
+    upd[dst.base + '.facturacion'] = firebase.firestore.FieldValue.delete();
+    return dst.ref.update(upd).then(function() { return nuevo; });
   }
 
   return { eur: eur, htmlFormulario: htmlFormulario, leer: leer, htmlResumen: htmlResumen, enviar: enviar, deshacer: deshacer };

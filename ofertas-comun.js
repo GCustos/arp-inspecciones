@@ -105,7 +105,7 @@ var Ofertas = (function() {
   // en o.previsto['instalacionId|ALCANCE'] = 'AAAA-MM'.
   var ESTADO_LINEA = { borrador: 'asignada', en_curso: 'en_curso', completada: 'completada' };
   var ETIQUETA_LINEA = { pendiente: 'Pendiente', asignada: 'Asignada', en_curso: 'En curso', completada: 'Completada',
-    enviada_fact: 'Enviada a facturación', facturada: 'Facturada', borrada: 'Inspección borrada' };
+    enviada_fact: 'Enviada a facturación', facturada: 'Facturada', borrada: 'Inspección borrada', entregado: 'Entregado' };
   // Estados en los que la inspección ya está hecha (no cuenta como atrasada).
   var HECHAS = { completada: true, enviada_fact: true, facturada: true };
 
@@ -193,6 +193,26 @@ var Ofertas = (function() {
     return { facturadas: ls.filter(function(l) { return l.estado === 'facturada'; }).length, total: ls.length };
   }
 
+  // ── LÍNEAS DE UNA OFERTA DE PROYECTO ACEPTADA ──
+  // Una por proyecto de la oferta. Un proyecto no tiene inspección: su seguimiento (entrega,
+  // envío a facturación, factura y cobros, con la misma forma que seguimientoAdmin de una
+  // inspección) se guarda en la oferta, en o.seguimientoProyectos['p' + índice].
+  //   Pendiente → Entregado (fecha) → Enviada a facturación → Facturada
+  function lineasProyecto(o) {
+    var sp = o.seguimientoProyectos || {};
+    return (o.proyectos || []).map(function(p, i) {
+      var clave = 'p' + i, sa = sp[clave] || {};
+      var estado = estadoFacturacion(sa) || (sa.entregado ? 'entregado' : 'pendiente');
+      return { clave: clave, nombre: p.nombre || ('Proyecto ' + (i + 1)), estado: estado, etiqueta: ETIQUETA_LINEA[estado],
+               entregado: sa.entregado || '', sa: sa };
+    });
+  }
+  // Importe con IVA de un proyecto: con uno solo, el total de la oferta; con varios no se sabe
+  // (las partidas no van por proyecto) y se escribe a mano.
+  function importeProyecto(o) {
+    return (o.proyectos || []).length === 1 ? Math.round((o.totalConIVA || 0) * 100) / 100 : null;
+  }
+
   // ── CIERRE: lo que se ofertó frente a lo inspeccionado ──
   // Juegos ofertados: los que se usaron al calcular la tarifa de esa instalación y norma
   // (o.tarifaCalculo; null si la oferta no se calculó con tarifa o el servicio no va por
@@ -232,6 +252,8 @@ var Ofertas = (function() {
     lineaHecha: lineaHecha,
     estadoFacturacion: estadoFacturacion,
     resumenFacturado: resumenFacturado,
-    datosCierre: datosCierre
+    datosCierre: datosCierre,
+    lineasProyecto: lineasProyecto,
+    importeProyecto: importeProyecto
   };
 })();

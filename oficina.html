@@ -174,8 +174,8 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="utils.js?v=7"></script>
 <script src="tarifas.js?v=2"></script>
-<script src="ofertas-comun.js?v=3"></script>
-<script src="facturacion-comun.js?v=1"></script>
+<script src="ofertas-comun.js?v=4"></script>
+<script src="facturacion-comun.js?v=2"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -211,6 +211,7 @@
   // aparte. Un expediente es de Proyecto solo si TODOS los que participan son de Proyecto;
   // si interviene alguien del departamento de inspección, va con inspección.
   function esDeProyecto(insp) {
+    if (insp._proy) return true; // proyecto de una oferta (no es una inspección)
     var emails = participantes(insp);
     return emails.length > 0 && emails.every(function(e) { return rolesMap[e] === 'proyecto'; });
   }
@@ -285,18 +286,22 @@
   // Todas las escrituras de seguimientoAdmin pasan por una transacción que relee el
   // documento: si dos personas apuntan pagos a la vez, ninguno pisa al otro.
   function actualizarSA(id, mutar) {
-    var ref = db.collection('inspecciones').doc(id);
+    // Un proyecto de oferta guarda el mismo bloque en la oferta: seguimientoProyectos.pN
+    var pr = (inspData.find(function(i){ return i.id === id; }) || {})._proy;
+    var ref = pr ? db.collection('ofertas').doc(pr.ofertaId) : db.collection('inspecciones').doc(id);
+    var leer = function(data) { return pr ? ((data || {}).seguimientoProyectos || {})[pr.clave] : (data || {}).seguimientoAdmin; };
     var saFinal;
     return db.runTransaction(function(tx) {
       return tx.get(ref).then(function(snap) {
-        var sa = JSON.parse(JSON.stringify((snap.data() || {}).seguimientoAdmin || {}));
+        var sa = JSON.parse(JSON.stringify(leer(snap.data()) || {}));
         if (!sa.pagos) sa.pagos = [];
         mutar(sa);
         // Con algún pago apuntado (aunque esté anulado) manda el registro de pagos.
         var e = estadoCobro(sa);
         if (sa.pagos.length) sa.facturaCobrada = e.tienePagos && e.cobrada;
         saFinal = sa;
-        tx.update(ref, { seguimientoAdmin: sa });
+        if (pr) { var u = {}; u['seguimientoProyectos.' + pr.clave] = sa; tx.update(ref, u); }
+        else tx.update(ref, { seguimientoAdmin: sa });
       });
     }).then(function() {
       var insp = inspData.find(function(i){ return i.id === id; });
@@ -345,6 +350,7 @@
         var data = d.data();
         if ((data.historialRevisiones || []).length) inspData.push(Object.assign({ id: d.id }, data));
       });
+      inspData = inspData.concat(expedientesDeProyectos(ofs));
       inspData.sort(function(a, b) {
         var fa = a.fechaInspeccion || '';
         var fb = b.fechaInspeccion || '';
@@ -699,6 +705,32 @@
     '</div>';
   }
 
+  // ── PROYECTOS DE OFERTAS (zona Proyecto) ──
+  // Cada proyecto entregado de una oferta de proyecto aceptada se trata como un expediente
+  // más (misma tabla, bandeja, formulario y cobros). Sus datos viven en la oferta:
+  // seguimientoProyectos.pN (Ofertas.lineasProyecto); actualizarSA escribe ahí.
+  function expedientesDeProyectos(ofs) {
+    var out = [];
+    ofs.filter(function(o) { return o.tipo === 'proyecto' && o.estado === 'aceptada'; }).forEach(function(o) {
+      var cli = clientesPorId[o.propietarioId || o.clienteId] || {};
+      Ofertas.lineasProyecto(o).forEach(function(l) {
+        if (!l.entregado) return; // como las inspecciones: entra cuando está hecho
+        out.push({
+          id: 'PROY_' + o.id + '_' + l.clave,
+          _proy: { ofertaId: o.id, clave: l.clave, oferta: o },
+          nombreInstalacion: l.nombre, codigoInstalacion: 'PROY', nRegistro: o.nOferta,
+          fechaInspeccion: l.entregado, estado: 'completada', tipoAlcance: 'PROY', resultado: 'ENTREGADO',
+          // Responsable (columna «Insp.» y filtro por persona): quien lo entregó o quien hizo la oferta.
+          inspectorEmail: l.sa.entregadoPor || o.creadoPor || '', inspectorNombre: o.creadoPorNombre || '',
+          propietario: o.propietarioNombre || o.clienteNombre || '', cif: cli.cif || '',
+          solicitante: o.solicitanteNombre && o.solicitanteNombre !== o.propietarioNombre ? o.solicitanteNombre : '',
+          seguimientoAdmin: Object.assign({ ofertaRef: o.nOferta }, l.sa)
+        });
+      });
+    });
+    return out;
+  }
+
   // ── FACTURA CONJUNTA ──
   // Una factura que cubre varios expedientes: el principal lleva nº de factura, importe y
   // cobros, y la lista seguimientoAdmin.incluye = [ids]; cada incluido guarda solo
@@ -726,7 +758,7 @@
   function candidatosConjunta(insp) {
     var cif = claveCliente(insp.cif), f = ofertaDe(insp), ofId = f ? f.oferta.id : null;
     return inspData.filter(function(x) {
-      if (x.id === insp.id || x.estado !== 'completada') return false;
+      if (x.id === insp.id || x.estado !== 'completada' || x._proy) return false;
       var sa = x.seguimientoAdmin || {};
       if (sa.facturaEn) return sa.facturaEn === insp.id;
       if (sa.nFactura || (sa.incluye || []).length) return false;
@@ -735,6 +767,7 @@
     }).sort(function(a, b) { return (b.fechaInspeccion || '') > (a.fechaInspeccion || '') ? 1 : -1; });
   }
   function bloqueConjunta(insp) {
+    if (insp._proy) return '';
     var sa = insp.seguimientoAdmin || {};
     if (sa.facturaEn) {
       var pr = principalDe(sa);
@@ -776,8 +809,19 @@
 
   // ── CIERRE Y FACTURACIÓN (facturacion-comun.js) ──
   // Dirección cierra el expediente y lo envía a facturación; oficina ve la nota y el importe.
-  function puedeCerrar() { return ['admin', 'director'].indexOf(miUsuario.rol) >= 0; }
+  function puedeCerrar(insp) {
+    return ['admin', 'director'].indexOf(miUsuario.rol) >= 0 || (!!insp && !!insp._proy && miUsuario.rol === 'proyecto');
+  }
+  function destinoCierre(insp) {
+    return insp._proy ? { ref: db.collection('ofertas').doc(insp._proy.ofertaId), base: 'seguimientoProyectos.' + insp._proy.clave } : insp.id;
+  }
   function datosCierreInsp(insp) {
+    if (insp._proy) {
+      var o = insp._proy.oferta, imp = Ofertas.importeProyecto(o);
+      return { d: { ofertados: null, inspeccionados: null, importe: imp, conOferta: true,
+                    aviso: imp === null ? 'La oferta tiene varios proyectos: pon el importe de este (IVA incl.).' : '' },
+               oferta: { id: o.id, nOferta: o.nOferta, importe: imp } };
+    }
     var juegos = Ofertas.juegosInspeccion(insp), f = ofertaDe(insp);
     if (f) {
       var d = Ofertas.datosCierre(f.oferta, f.instalacionId, insp.tipoAlcance, juegos, tarifasOf);
@@ -790,8 +834,8 @@
   }
   function bloqueCierre(insp) {
     var sa = insp.seguimientoAdmin || {};
-    if (sa.facturacion) return Facturacion.htmlResumen(sa, puedeCerrar() ? 'deshacerCierreOf()' : '');
-    if (insp.estado !== 'completada' || !puedeCerrar()) return '';
+    if (sa.facturacion) return Facturacion.htmlResumen(sa, puedeCerrar(insp) ? 'deshacerCierreOf()' : '');
+    if (insp.estado !== 'completada' || !puedeCerrar(insp)) return '';
     return Facturacion.htmlFormulario('of', datosCierreInsp(insp).d, 'enviarCierreOf()');
   }
   function trasCambioSA(id, sa) {
@@ -806,7 +850,7 @@
     var datos = Facturacion.leer('of');
     if (datos.error) { showToast(datos.error); return; }
     var c = datosCierreInsp(insp);
-    Facturacion.enviar(db, id, datos, c.d, c.oferta, miUsuario, insp.seguimientoAdmin).then(function(sa) {
+    Facturacion.enviar(db, destinoCierre(insp), datos, c.d, c.oferta, miUsuario, insp.seguimientoAdmin).then(function(sa) {
       showToast('Enviado a facturación');
       trasCambioSA(id, sa);
     }).catch(function(e) { alert('Error: ' + e.message); });
@@ -814,7 +858,7 @@
   window.deshacerCierreOf = function() {
     var id = editandoId, insp = inspData.find(function(i){ return i.id === id; });
     if (!insp || !confirm('¿Deshacer el envío a facturación?')) return;
-    Facturacion.deshacer(db, id, insp.seguimientoAdmin).then(function(sa) {
+    Facturacion.deshacer(db, destinoCierre(insp), insp.seguimientoAdmin).then(function(sa) {
       showToast('Envío deshecho');
       trasCambioSA(id, sa);
     }).catch(function(e) { alert('Error: ' + e.message); });
@@ -886,7 +930,9 @@
       '<div class="form-row" style="margin-top:12px"><label>Observaciones</label><textarea id="f_obs" placeholder="Notas internas...">' + escHtml(sa.obs || '') + '</textarea></div>' +
       bloqueCliente(insp) +
       '<div id="pagosBox" class="pg-sec"></div>' +
-      '<a class="btn-docs" href="resultado.html?id=' + encodeURIComponent(id) + '">Ver / descargar documentos (Informe, Registro, Certificado) &#8594;</a>';
+      (insp._proy
+        ? '<a class="btn-docs" href="ofertas.html?id=' + encodeURIComponent(insp._proy.ofertaId) + '">Abrir la oferta del proyecto &#8594;</a>'
+        : '<a class="btn-docs" href="resultado.html?id=' + encodeURIComponent(id) + '">Ver / descargar documentos (Informe, Registro, Certificado) &#8594;</a>');
     renderPagos(sa);
     document.getElementById('overlay').classList.add('open');
     document.getElementById('modal').scrollTop = 0;

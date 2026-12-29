@@ -108,6 +108,7 @@
     .ln-borrada,.ln-tarde{background:#FFEBEE;color:var(--red)}
     .ln-enviada_fact{background:#FFF8E1;color:#9A6B00}
     .ln-facturada{background:#E0F2F1;color:#00695C}
+    .ln-entregado{background:#E8F5E9;color:var(--green)}
     .ln-resumen{padding:8px 14px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--border)}
     .ln-pie{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
     .ln-mes{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px}
@@ -150,8 +151,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
 <script src="utils.js?v=6"></script>
 <script src="tarifas.js?v=2"></script>
-<script src="ofertas-comun.js?v=3"></script>
-<script src="facturacion-comun.js?v=1"></script>
+<script src="ofertas-comun.js?v=4"></script>
+<script src="facturacion-comun.js?v=2"></script>
 <script src="logo.js"></script>
 <script>
 if (!firebase.apps.length) {
@@ -1448,6 +1449,13 @@ function renderDetalle(id, o) {
     crearInspHtml = '<div class="sec-label">Inspecciones</div><div class="form-card" id="lineasOferta"><div class="spinner"></div></div>';
     datosLineas([o]).then(function(ctx) { pintarLineasOferta(id, o, ctx); })
       .catch(function(e) { var c = document.getElementById('lineasOferta'); if (c) c.innerHTML = '<div class="empty-state">No se pudieron leer las inspecciones: ' + escHtml(e.message) + '</div>'; });
+  } else if (esProyecto(o) && o.estado === 'aceptada' && (o.proyectos || []).length) {
+    // Oferta de proyecto: una línea por proyecto (entrega → facturación), sin inspecciones.
+    proyActual = { id: id, o: o };
+    var lsP = Ofertas.lineasProyecto(o), rfP = Ofertas.resumenFacturado(lsP);
+    crearInspHtml = '<div class="sec-label">Proyectos</div><div class="form-card">' +
+      (lsP.length > 1 ? '<div class="ln-resumen">Facturado <b>' + rfP.facturadas + ' de ' + rfP.total + '</b></div>' : '') +
+      lsP.map(htmlLineaProyecto).join('') + '</div>';
   }
 
   document.getElementById('content').innerHTML =
@@ -1589,6 +1597,81 @@ function htmlLinea(l, o, conNombre) {
     '<div class="ln-pie">' + mes + '<div class="ln-acc">' + accion + '</div></div>' +
     cierre +
   '</div>';
+}
+
+// ─── PROYECTOS DE UNA OFERTA ACEPTADA ───────────────────────────────────────
+// Entrega y envío a facturación: Proyecto (Mario), admin y director. Se guarda en la oferta,
+// o.seguimientoProyectos['p0'…] (ver Ofertas.lineasProyecto); oficina lo ve en su zona Proyecto.
+var proyActual = null; // {id, o} de la oferta de proyecto en pantalla
+function puedeEntregar() { return !!usuarioActual && ['admin', 'director', 'proyecto'].indexOf(usuarioActual.rol) >= 0; }
+function lineaProy(clave) { return proyActual ? Ofertas.lineasProyecto(proyActual.o).filter(function(l) { return l.clave === clave; })[0] : null; }
+function htmlLineaProyecto(l) {
+  var acc = '', extra = '';
+  if (l.sa.facturacion) {
+    extra = Facturacion.htmlResumen(l.sa, puedeEntregar() ? 'deshacerCierreProy(\'' + l.clave + '\')' : '');
+  } else if (l.estado === 'entregado') {
+    acc = puedeEntregar()
+      ? '<button type="button" class="btn-sec ln-btn" onclick="deshacerEntrega(\'' + l.clave + '\')">Deshacer entrega</button>' +
+        '<button type="button" class="btn-ok ln-btn" onclick="abrirCierreProy(\'' + l.clave + '\')">Cerrar y enviar a facturación</button>'
+      : '<span class="nota-campo">Pendiente de cierre</span>';
+  } else if (l.estado === 'pendiente') {
+    acc = puedeEntregar()
+      ? '<label class="ln-mes">Entregado el <input type="date" id="ent-' + l.clave + '" value="' + hoyLocalISO() + '"></label>' +
+        '<button type="button" class="btn-ok ln-btn" onclick="marcarEntregado(\'' + l.clave + '\')">Marcar entregado</button>'
+      : '<span class="nota-campo">Pendiente de entrega</span>';
+  }
+  return '<div class="ln">' +
+    '<div class="ln-cab"><span class="ln-nombre">' + escHtml(l.nombre) + '</span><span class="ln-estado ln-' + l.estado + '">' + escHtml(l.etiqueta) + '</span></div>' +
+    (l.entregado ? '<div class="nota-campo">Entregado el ' + escHtml(fmtFecha(l.entregado)) + '</div>' : '') +
+    (acc ? '<div class="ln-pie"><div class="ln-acc">' + acc + '</div></div>' : '') +
+    '<div id="cierreP-' + l.clave + '">' + extra + '</div>' +
+  '</div>';
+}
+function marcarEntregado(clave) {
+  var f = (document.getElementById('ent-' + clave) || {}).value;
+  if (!f) { showToast('Pon la fecha de entrega'); return; }
+  var upd = {};
+  upd['seguimientoProyectos.' + clave + '.entregado'] = f;
+  upd['seguimientoProyectos.' + clave + '.entregadoPor'] = usuarioActual.email;
+  db.collection('ofertas').doc(proyActual.id).update(upd).then(function() {
+    showToast('Marcado como entregado'); mostrarDetalle(proyActual.id);
+  }).catch(function(e) { showToast('Error: ' + e.message); });
+}
+function deshacerEntrega(clave) {
+  if (!confirm('¿Quitar la fecha de entrega?')) return;
+  var upd = {}, del = firebase.firestore.FieldValue.delete();
+  upd['seguimientoProyectos.' + clave + '.entregado'] = del;
+  upd['seguimientoProyectos.' + clave + '.entregadoPor'] = del;
+  db.collection('ofertas').doc(proyActual.id).update(upd).then(function() {
+    showToast('Entrega deshecha'); mostrarDetalle(proyActual.id);
+  }).catch(function(e) { showToast('Error: ' + e.message); });
+}
+function datosCierreProy() {
+  var imp = Ofertas.importeProyecto(proyActual.o);
+  return { ofertados: null, inspeccionados: null, importe: imp, conOferta: true,
+    aviso: imp === null ? 'La oferta tiene varios proyectos: pon el importe de este (IVA incl.). Oferta completa: ' + Facturacion.eur(proyActual.o.totalConIVA) + ' €.' : '' };
+}
+function destinoProy(clave) { return { ref: db.collection('ofertas').doc(proyActual.id), base: 'seguimientoProyectos.' + clave }; }
+function abrirCierreProy(clave) {
+  var cont = document.getElementById('cierreP-' + clave);
+  if (cont) cont.innerHTML = Facturacion.htmlFormulario('p' + clave, datosCierreProy(), 'enviarCierreProy(\'' + clave + '\')');
+}
+function enviarCierreProy(clave) {
+  var l = lineaProy(clave), datos = Facturacion.leer('p' + clave);
+  if (!l) return;
+  if (datos.error) { showToast(datos.error); return; }
+  var d = datosCierreProy();
+  var oferta = { id: proyActual.id, nOferta: proyActual.o.nOferta, importe: d.importe };
+  Facturacion.enviar(db, destinoProy(clave), datos, d, oferta, usuarioActual, l.sa).then(function() {
+    showToast('Enviado a facturación'); mostrarDetalle(proyActual.id);
+  }).catch(function(e) { showToast('Error: ' + e.message); });
+}
+function deshacerCierreProy(clave) {
+  var l = lineaProy(clave);
+  if (!l || !confirm('¿Deshacer el envío a facturación?')) return;
+  Facturacion.deshacer(db, destinoProy(clave), l.sa).then(function() {
+    showToast('Envío deshecho'); mostrarDetalle(proyActual.id);
+  }).catch(function(e) { showToast('Error: ' + e.message); });
 }
 
 // ─── CIERRE Y ENVÍO A FACTURACIÓN (facturacion-comun.js) ────────────────────
