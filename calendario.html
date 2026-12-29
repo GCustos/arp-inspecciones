@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="theme-color" content="#C8993A">
+  <title>Calendario - ARP</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .content{padding:16px;max-width:1300px;margin:0 auto}
+    .cal-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+    .cal-mes{font-size:18px;font-weight:700;color:var(--dark);min-width:170px;text-align:center;text-transform:capitalize}
+    .cal-nav{background:white;border:1.5px solid var(--border);border-radius:8px;padding:6px 12px;font-family:inherit;font-size:14px;cursor:pointer;color:var(--text)}
+    .cal-nav:hover{border-color:var(--gold);color:var(--gold)}
+    .cal-sep{flex:1}
+    .cal-bar select{padding:7px 10px;border:1.5px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px;background:white}
+    .vista-sel{display:flex;border:1.5px solid var(--gold);border-radius:8px;overflow:hidden}
+    .vista-sel button{padding:6px 12px;background:white;border:none;font-family:inherit;font-size:12px;font-weight:700;color:var(--gold);cursor:pointer}
+    .vista-sel button.on{background:var(--gold);color:white}
+    .capas{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+    .capa{display:flex;align-items:center;gap:6px;padding:5px 10px;border:1.5px solid var(--border);border-radius:16px;background:white;font-size:12px;cursor:pointer;user-select:none}
+    .capa.off{opacity:.45}
+    .capa .pt{width:10px;height:10px;border-radius:50%}
+    .capa .n{color:var(--muted);font-size:11px}
+    .leyenda{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin:-4px 0 12px 2px}
+    .leyenda span{display:inline-flex;align-items:center;gap:4px}
+    .leyenda i{width:9px;height:9px;border-radius:2px;display:inline-block}
+    .sin-dia{background:#FFFCF5;border:1.5px dashed var(--gold);border-radius:12px;padding:10px 14px;margin-bottom:12px}
+    .sin-dia-tit{font-size:11px;font-weight:700;color:var(--gold);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
+    .sin-dia .ev{display:inline-flex;margin:2px 6px 2px 0}
+    /* Mes */
+    .grid{display:grid;grid-template-columns:repeat(7,1fr);background:var(--border);gap:1px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+    .dow{background:var(--dark);color:white;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:7px 8px}
+    .dia{background:white;min-height:104px;padding:4px 5px;display:flex;flex-direction:column;gap:2px;min-width:0}
+    .dia.fuera{background:#FAF9F6}
+    .dia.fuera .num{color:#C9C2B6}
+    .dia.hoy .num{background:var(--gold);color:white;border-radius:10px;padding:0 6px}
+    .dia.finde{background:#FCFBF8}
+    .num{font-size:11px;font-weight:700;color:var(--muted);align-self:flex-start;margin-bottom:1px}
+    .mas{font-size:10px;color:var(--muted);cursor:pointer;padding-left:4px}
+    .ev{display:flex;align-items:center;gap:4px;font-size:11px;line-height:1.25;padding:2px 6px;border-radius:5px;color:white;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+    .ev:hover{filter:brightness(.92)}
+    .ev.hecha{opacity:.5}
+    .ev.marca{background:white!important;color:var(--text);border-left:3px solid;border-radius:3px;padding-left:5px}
+    .ev .ini{font-weight:700}
+    /* Lista */
+    .ag-dia{background:white;border:1px solid var(--border);border-radius:12px;margin-bottom:8px;overflow:hidden}
+    .ag-fecha{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding:7px 12px;background:var(--surf);border-bottom:1px solid var(--border)}
+    .ag-fecha.hoy{color:var(--gold)}
+    .ag-ev{display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border-top:1px solid var(--border);text-decoration:none;color:var(--text)}
+    .ag-ev:first-of-type{border-top:none}
+    .ag-ev:hover{background:#FFF8F0}
+    .ag-ev.hecha{opacity:.55}
+    .ag-bar{width:4px;align-self:stretch;border-radius:2px;flex-shrink:0}
+    .ag-main{flex:1;min-width:0}
+    .ag-tit{font-size:13px;font-weight:700}
+    .ag-det{font-size:12px;color:var(--muted);margin-top:1px}
+    .ag-est{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);white-space:nowrap}
+    .vacio-mes{text-align:center;color:var(--muted);padding:30px;font-size:13px;background:white;border:1px solid var(--border);border-radius:12px}
+  </style>
+</head>
+<body>
+
+<div class="app-header">
+  <button class="btn-back" onclick="location.href='index.html'">&#8592;</button>
+  <div class="hdr-mark" onclick="location.href='index.html'" style="cursor:pointer" title="Inicio">ARP</div>
+  <div class="hdr-title">Calendario</div>
+</div>
+
+<div class="content" id="content">
+  <div class="spinner"></div>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+<script src="utils.js?v=7"></script>
+<script src="ofertas-comun.js?v=4"></script>
+<script src="formacion-comun.js?v=1"></script>
+<script src="planificacion-comun.js?v=2"></script>
+<script>
+  if (!firebase.apps.length) {
+    firebase.initializeApp({
+      apiKey:"AIzaSyDncKj2_RBJWgzzjOn2079x47pf_ycGFlc",
+      authDomain:"arp-inspecciones.firebaseapp.com",
+      projectId:"arp-inspecciones",
+      storageBucket:"arp-inspecciones.firebasestorage.app",
+      messagingSenderId:"35880168451",
+      appId:"1:35880168451:web:090e3c250b4416ed0b3236"
+    });
+  }
+  var auth = firebase.auth();
+  var db   = firebase.firestore();
+
+  // Calendario de solo consulta: junta inspecciones, líneas de oferta con mes previsto,
+  // renovaciones, calibraciones y límites de formación (planificacion-comun.js → eventos).
+  // Para cambiar algo se entra en su página (oferta, inspección, equipos…): aquí no se edita.
+  //
+  // Qué ve cada uno (lo mismo que las reglas de Firestore le dejan leer):
+  //   admin, director, proyecto → todo. oficina → todo menos formación.
+  //   inspector → sus inspecciones, sus equipos y su formación.
+  var COLOR_CAPA = { inspeccion: '#2C3E50', previsto: '#C8993A', renovacion: '#E67E22', calibracion: '#8E44AD', formacion: '#16A085' };
+  // Inspecciones: un color por inspector (orden alfabético, estable entre visitas).
+  var PALETA = ['#2980B9', '#27AE60', '#C0392B', '#D35400', '#7F8C8D', '#2C3E50', '#B7950B', '#1ABC9C', '#884EA0', '#5D6D7E'];
+  var DOW = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+
+  var yo = null;            // {email, nombre, rol}
+  var verTodo = false;      // admin/director/proyecto/oficina
+  var usuarios = {};        // email → datos
+  var colorDe = {};         // email → color
+  var eventosTodos = [];
+  var mes = '';             // 'AAAA-MM' en pantalla
+  var capasOn = { inspeccion: true, previsto: true, renovacion: true, calibracion: true, formacion: true };
+  var persona = '';         // filtro por persona ('' = todos)
+  var vista = window.innerWidth < 760 ? 'lista' : 'mes';
+
+  initAuth({
+    roles: ['admin', 'director', 'proyecto', 'oficina', 'inspector'],
+    onDenied: 'message',
+    onReady: function(user, ud) {
+      yo = { email: user.email, nombre: ud.nombre || user.email, rol: ud.rol || '' };
+      verTodo = ['admin', 'director', 'proyecto', 'oficina'].indexOf(yo.rol) >= 0;
+      if (!verTodo) persona = yo.email;
+      var q = new URLSearchParams(location.search).get('mes');
+      mes = /^\d{4}-\d{2}$/.test(q || '') ? q : hoyLocalISO().slice(0, 7);
+      cargar();
+    }
+  });
+
+  function docs(snap) { var a = []; if (snap) snap.forEach(function(d) { a.push(Object.assign({ id: d.id }, d.data())); }); return a; }
+  function nada() { return null; }
+
+  function cargar() {
+    var verFormacion = ['admin', 'director', 'proyecto', 'inspector'].indexOf(yo.rol) >= 0;
+    var insp = verTodo
+      ? [db.collection('inspecciones').get()]
+      // Un inspector solo puede leer las suyas (de primero o de segundo).
+      : [db.collection('inspecciones').where('inspectorEmail', '==', yo.email).get(),
+         db.collection('inspecciones').where('inspector2Email', '==', yo.email).get()];
+    Promise.all([
+      Promise.all(insp),
+      db.collection('usuarios').get(),
+      db.collection('instalaciones').get().catch(nada),
+      db.collection('equipos').get().catch(nada),
+      verTodo ? db.collection('ofertas').get().catch(nada) : null,
+      !verFormacion ? null : (yo.rol === 'inspector'
+        ? db.collection('formaciones').where('evaluadoEmail', '==', yo.email).get()
+        : db.collection('formaciones').get()).catch(nada),
+      db.collection('config').doc('planificacion').get().catch(nada)
+    ]).then(function(r) {
+      var vistas = {}, inspecciones = [];
+      r[0].forEach(function(s) { docs(s).forEach(function(i) { if (!vistas[i.id]) { vistas[i.id] = 1; inspecciones.push(i); } }); });
+      var listaUsuarios = [];
+      r[1].forEach(function(d) { usuarios[d.id] = d.data(); listaUsuarios.push(Object.assign({ email: d.id }, d.data())); });
+      Object.keys(usuarios).sort().forEach(function(e, k) { colorDe[e] = PALETA[k % PALETA.length]; });
+      var fichas = {};
+      if (r[2]) r[2].forEach(function(d) { fichas[d.id] = d.data(); });
+      var equipos = docs(r[3]);
+      if (!verTodo) equipos = equipos.filter(function(e) { return e.asignadoA === yo.email; });
+      var ofertas = r[4] ? docs(r[4]) : null;
+      var cfg = r[6] && r[6].exists ? r[6].data() : null;
+      var hoy = hoyLocalISO();
+
+      var formacion = null;
+      if (verFormacion) {
+        // Personas que siguen formación continua: departamento de inspección y proyecto.
+        var emails = yo.rol === 'inspector' ? [yo.email] : Object.keys(usuarios).filter(function(e) {
+          var u = usuarios[e]; return u.activo && ['inspector', 'admin', 'director', 'proyecto'].indexOf(u.rol) >= 0;
+        });
+        // Solo las inspecciones emitidas cuentan (igual que el panel de Inspectores).
+        var emitidas = inspecciones.filter(function(i) { return i.estado === 'completada' || (i.estado === 'en_curso' && (i.historialRevisiones || []).length); });
+        formacion = Formacion.vencimientos({ usuarios: usuarios, emails: emails, inspecciones: emitidas, formaciones: docs(r[5]), hoy: hoy });
+      }
+      var renovaciones = verTodo ? Planificacion.renovaciones({
+        inspecciones: inspecciones, ofertas: ofertas || [], instalaciones: fichas, usuarios: listaUsuarios, cfg: cfg, hoy: hoy, todas: true
+      }) : null;
+
+      eventosTodos = Planificacion.eventos({
+        inspecciones: inspecciones, ofertas: ofertas, instalaciones: fichas, renovaciones: renovaciones,
+        equipos: equipos, formacion: formacion, hoy: hoy
+      });
+      // Capas que este usuario no puede ver no salen en los botones.
+      Planificacion.CAPAS.forEach(function(c) {
+        var visible = c.id === 'inspeccion' || c.id === 'calibracion' ||
+          (c.id === 'formacion' && verFormacion) || ((c.id === 'previsto' || c.id === 'renovacion') && verTodo);
+        if (!visible) delete capasOn[c.id];
+      });
+      render();
+    }).catch(function(e) {
+      document.getElementById('content').innerHTML = '<div class="empty-state">Error: ' + escHtml(e.message) + '</div>';
+    });
+  }
+
+  // ── Filtros ──
+  function pasa(ev) {
+    if (!capasOn[ev.capa]) return false;
+    // Con una persona elegida, solo lo suyo (lo que no es de nadie no sale).
+    if (persona && ev.personas.indexOf(persona) < 0) return false;
+    return true;
+  }
+  function colorEv(ev) { return ev.capa === 'inspeccion' ? (colorDe[ev.personas[0]] || COLOR_CAPA.inspeccion) : COLOR_CAPA[ev.capa]; }
+  function iniciales(email) {
+    var u = usuarios[email];
+    return u ? (u.nombreCorto || computeIniciales(u.nombre || email)) : '';
+  }
+
+  // ── Fechas ──
+  function mesTexto(aaaamm) { return Ofertas.mesTexto(aaaamm); }
+  function sumaMes(aaaamm, n) {
+    var y = +aaaamm.slice(0, 4), m = +aaaamm.slice(5, 7) - 1 + n;
+    y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+    return y + '-' + ('0' + (m + 1)).slice(-2);
+  }
+  function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  // Días que se pintan: de lunes antes del día 1 a domingo después del último.
+  function diasRejilla(aaaamm) {
+    var d = new Date(+aaaamm.slice(0, 4), +aaaamm.slice(5, 7) - 1, 1);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    var out = [];
+    do { for (var k = 0; k < 7; k++) { out.push(iso(d)); d.setDate(d.getDate() + 1); } }
+    while (iso(d).slice(0, 7) === aaaamm);
+    return out;
+  }
+
+  window.irMes = function(n) { mes = n === 0 ? hoyLocalISO().slice(0, 7) : sumaMes(mes, n); history.replaceState(null, '', '?mes=' + mes); render(); };
+  window.toggleCapa = function(id) { capasOn[id] = !capasOn[id]; render(); };
+  window.setPersona = function(v) { persona = v; render(); };
+  window.setVista = function(v) { vista = v; render(); };
+  window.verDia = function(f) { vista = 'lista'; render(); var e = document.getElementById('ag-' + f); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+
+  // ── Pintar ──
+  function htmlEv(ev, compacto) {
+    var cls = 'ev' + (ev.hecha ? ' hecha' : '') + (ev.capa !== 'inspeccion' && ev.capa !== 'previsto' ? ' marca' : '');
+    var col = colorEv(ev);
+    var style = cls.indexOf('marca') >= 0 ? 'border-left-color:' + col : 'background:' + col;
+    var ini = ev.capa === 'inspeccion' ? ev.personas.map(iniciales).filter(Boolean).join('+') : '';
+    var tip = [ev.titulo, ev.detalle, ev.estado, ev.personas.map(function(e) { return (usuarios[e] || {}).nombre || e; }).join(', ')].filter(Boolean).join(' — ');
+    return '<a class="' + cls + '" style="' + style + '" href="' + escHtml(ev.enlace) + '" title="' + escHtml(tip) + '">' +
+      (ini ? '<span class="ini">' + escHtml(ini) + '</span>' : '') + escHtml(ev.titulo) + (compacto ? '' : ' · ' + escHtml(ev.detalle)) + '</a>';
+  }
+
+  function render() {
+    var hoy = hoyLocalISO();
+    var visibles = eventosTodos.filter(pasa);
+    var delMes = visibles.filter(function(e) { return (e.fecha || e.mes || '').slice(0, 7) === mes; });
+    var conDia = delMes.filter(function(e) { return e.fecha; }), sinDia = delMes.filter(function(e) { return !e.fecha; });
+    // Orden dentro del día: inspecciones primero, luego el resto; y por título.
+    var ORDEN = { inspeccion: 0, renovacion: 1, formacion: 2, calibracion: 3 };
+    conDia.sort(function(a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : (ORDEN[a.capa] - ORDEN[b.capa]) || (a.titulo < b.titulo ? -1 : 1); });
+
+    var html = '<div class="cal-bar">' +
+      '<button class="cal-nav" onclick="irMes(-1)" title="Mes anterior">&#8592;</button>' +
+      '<div class="cal-mes">' + escHtml(mesTexto(mes)) + '</div>' +
+      '<button class="cal-nav" onclick="irMes(1)" title="Mes siguiente">&#8594;</button>' +
+      '<button class="cal-nav" onclick="irMes(0)">Hoy</button>' +
+      '<div class="cal-sep"></div>' +
+      (verTodo ? '<select onchange="setPersona(this.value)"><option value="">Todas las personas</option>' +
+        Object.keys(usuarios).filter(function(e) { return usuarios[e].activo !== false && ['inspector', 'admin', 'director', 'proyecto'].indexOf(usuarios[e].rol) >= 0; })
+          .sort(function(a, b) { return (usuarios[a].nombre || a).localeCompare(usuarios[b].nombre || b, 'es'); })
+          .map(function(e) { return '<option value="' + escHtml(e) + '"' + (e === persona ? ' selected' : '') + '>' + escHtml(usuarios[e].nombre || e) + '</option>'; }).join('') +
+        '</select>' : '') +
+      '<div class="vista-sel"><button class="' + (vista === 'mes' ? 'on' : '') + '" onclick="setVista(\'mes\')">Mes</button><button class="' + (vista === 'lista' ? 'on' : '') + '" onclick="setVista(\'lista\')">Lista</button></div>' +
+    '</div>';
+
+    // Capas, con cuántos eventos tienen este mes.
+    html += '<div class="capas">' + Planificacion.CAPAS.filter(function(c) { return c.id in capasOn; }).map(function(c) {
+      var n = eventosTodos.filter(function(e) { return e.capa === c.id && (e.fecha || e.mes || '').slice(0, 7) === mes && (!persona || e.personas.indexOf(persona) >= 0); }).length;
+      return '<span class="capa' + (capasOn[c.id] ? '' : ' off') + '" onclick="toggleCapa(\'' + c.id + '\')"><span class="pt" style="background:' + COLOR_CAPA[c.id] + '"></span>' +
+        escHtml(c.nombre) + ' <span class="n">' + n + '</span></span>';
+    }).join('') + '</div>';
+
+    // Leyenda de colores de inspector (solo quien sale este mes).
+    var quien = {};
+    conDia.forEach(function(e) { if (e.capa === 'inspeccion') e.personas.slice(0, 1).forEach(function(p) { quien[p] = 1; }); });
+    var qs = Object.keys(quien);
+    if (qs.length > 1) html += '<div class="leyenda">' + qs.map(function(e) {
+      return '<span><i style="background:' + colorDe[e] + '"></i>' + escHtml((usuarios[e] || {}).nombre || e) + '</span>';
+    }).join('') + '</div>';
+
+    if (sinDia.length) html += '<div class="sin-dia"><div class="sin-dia-tit">Previstas para este mes, sin fecha ni inspector (' + sinDia.length + ')</div>' +
+      sinDia.map(function(e) { return htmlEv(e, false); }).join('') + '</div>';
+
+    if (vista === 'mes') {
+      var porDia = {};
+      conDia.forEach(function(e) { (porDia[e.fecha] = porDia[e.fecha] || []).push(e); });
+      html += '<div class="grid">' + DOW.map(function(d) { return '<div class="dow">' + d + '</div>'; }).join('');
+      diasRejilla(mes).forEach(function(f, k) {
+        var evs = porDia[f] || [], MAX = 4;
+        html += '<div class="dia' + (f.slice(0, 7) !== mes ? ' fuera' : '') + (f === hoy ? ' hoy' : '') + (k % 7 >= 5 ? ' finde' : '') + '">' +
+          '<span class="num">' + (+f.slice(8)) + '</span>' +
+          evs.slice(0, evs.length > MAX ? MAX - 1 : MAX).map(function(e) { return htmlEv(e, true); }).join('') +
+          (evs.length > MAX ? '<span class="mas" onclick="verDia(\'' + f + '\')">+' + (evs.length - MAX + 1) + ' m&#225;s</span>' : '') +
+        '</div>';
+      });
+      html += '</div>';
+    } else if (!conDia.length) {
+      html += '<div class="vacio-mes">Nada con fecha en ' + escHtml(mesTexto(mes)) + '.</div>';
+    } else {
+      var f0 = null;
+      conDia.forEach(function(e) {
+        if (e.fecha !== f0) {
+          if (f0) html += '</div>';
+          f0 = e.fecha;
+          var d = new Date(f0 + 'T12:00:00');
+          html += '<div class="ag-dia" id="ag-' + f0 + '"><div class="ag-fecha' + (f0 === hoy ? ' hoy' : '') + '">' +
+            escHtml(d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })) + (f0 === hoy ? ' · hoy' : '') + '</div>';
+        }
+        var quienes = e.personas.map(function(p) { return (usuarios[p] || {}).nombre || p; }).join(' + ');
+        html += '<a class="ag-ev' + (e.hecha ? ' hecha' : '') + '" href="' + escHtml(e.enlace) + '">' +
+          '<span class="ag-bar" style="background:' + colorEv(e) + '"></span>' +
+          '<span class="ag-main"><div class="ag-tit">' + escHtml(e.titulo) + '</div>' +
+            '<div class="ag-det">' + escHtml(e.detalle) + (quienes && e.capa === 'inspeccion' ? ' · ' + escHtml(quienes) : '') + '</div></span>' +
+          '<span class="ag-est">' + escHtml(e.estado) + '</span></a>';
+      });
+      html += '</div>';
+    }
+    document.getElementById('content').innerHTML = html;
+  }
+</script>
+</body>
+</html>

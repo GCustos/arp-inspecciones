@@ -79,6 +79,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="utils.js?v=2"></script>
+<script src="formacion-comun.js?v=1"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -99,11 +100,7 @@
   //      se cuenta como 12 meses desde la anterior.
   // Las inspecciones salen de las revisiones de cada expediente (revisionesInspeccion, utils.js);
   // lo anterior a la app y las formaciones se apuntan en la colección `formaciones`.
-  var PROCS = [
-    { id: 'PAA', pai: 'PAI.10', nombre: 'Parques de aventura' },
-    { id: 'SAE', pai: 'PAI.11', nombre: 'Estructuras artificiales de escalada' },
-    { id: 'FER', pai: 'PAI.24', nombre: 'Vías ferratas' }
-  ];
+  var PROCS = Formacion.PROCS; // formacion-comun.js (también lo usa el calendario)
   var TIPOS = {
     INSP: 'Inspección anterior a la app',
     FTE:  'Formación teórica (FFO.03)',
@@ -111,7 +108,7 @@
     B:    'Formación conjunta (FFO.05)',
     C:    'Evaluación de control (FFO.06)'
   };
-  var D_AVISO = 18, D_LIMITE = 24, C_AVISO = 10, C_LIMITE = 12; // meses
+  var L = Formacion.LIMITES, D_AVISO = L.dAviso, D_LIMITE = L.dLimite, C_AVISO = L.cAviso, C_LIMITE = L.cLimite; // meses
 
   var usuarios = {};     // email → datos
   var inspData = [];
@@ -167,29 +164,9 @@
     var desde = (u.evaluadorDesde || {})[alc];
     return !(fecha && desde && fecha < desde);
   }
-  function hoyISO() { return new Date().toISOString().slice(0, 10); }
-  function mesesDesde(f) {
-    if (!f) return null;
-    return (new Date(hoyISO() + 'T12:00:00') - new Date(f + 'T12:00:00')) / (1000 * 60 * 60 * 24 * 30.4375);
-  }
-
-  // Cada persona cuenta una vez por expediente (con la fecha de su última revisión que cuenta).
-  function participaciones() {
-    var map = {};
-    inspData.forEach(function(i) {
-      revisionesInspeccion(i).forEach(function(r) {
-        if (!r.cuenta) return;
-        [r.inspectorEmail, r.inspector2Email].forEach(function(e) {
-          if (!e) return;
-          var k = e + '|' + i.tipoAlcance + '|' + i.id;
-          if (!map[k] || r.fecha > map[k].fecha) map[k] = { email: e, alc: i.tipoAlcance, fecha: r.fecha, id: i.id, nReg: i.nRegistro };
-        });
-      });
-    });
-    return Object.keys(map).map(function(k) { return map[k]; });
-  }
-
-  function activas() { return formaciones.filter(function(f) { return !f.anulado; }); }
+  // Cálculos en formacion-comun.js (los mismos que usa el calendario para los vencimientos).
+  function participaciones() { return Formacion.participaciones(inspData); }
+  function activas() { return Formacion.activas(formaciones); }
 
   function estado(meses, aviso, limite, txtOk, txtAviso, txtMal, txtNada) {
     if (meses === null) return '<span class="est est-nada">' + txtNada + '</span>';
@@ -221,23 +198,11 @@
     });
     function filasPersona(email) {
       var u = usuarios[email];
-      var procsPersona = PROCS.filter(function(p) {
-        return (u.puedeFirmar || []).indexOf(p.id) >= 0 ||
-          parts.some(function(x) { return x.email === email && x.alc === p.id; }) ||
-          forms.some(function(f) { return f.evaluadoEmail === email && f.procedimiento === p.id; });
-      });
+      var procsPersona = Formacion.procsDePersona(email, u, parts, forms);
       procsPersona.forEach(function(p, idx) {
         filas++;
-        var insps = parts.filter(function(x) { return x.email === email && x.alc === p.id; }).map(function(x) { return x.fecha; });
-        forms.forEach(function(f) { if (f.evaluadoEmail === email && f.procedimiento === p.id && f.tipo === 'INSP') insps.push(f.fecha); });
-        insps = insps.filter(Boolean).sort();
-        var ultInsp = insps.length ? insps[insps.length - 1] : '';
-        var en24 = insps.filter(function(f) { var m = mesesDesde(f); return m !== null && m < 24; }).length;
-        var evals = forms.filter(function(f) {
-          return f.evaluadoEmail === email && f.procedimiento === p.id && (f.tipo === 'B' || f.tipo === 'C') && f.resultado === 'favorable';
-        }).map(function(f) { return f.fecha; }).filter(Boolean).sort();
-        var ultEval = evals.length ? evals[evals.length - 1] : '';
-        var mI = mesesDesde(ultInsp), mE = mesesDesde(ultEval);
+        var st = Formacion.situacion(email, p.id, parts, forms);
+        var en24 = st.en24, ultInsp = st.ultInsp, ultEval = st.ultEval, mI = st.mI, mE = st.mE;
         html += '<tr>' +
           '<td class="grupo">' + (idx === 0 ? escHtml(nombreDe(email)) + (puedeEvaluar(email, p.id) ? ' <span class="meses">(evaluador' + ((usuarios[email].evaluadorDesde || {})[p.id] ? ' desde ' + escHtml(fmtFecha(usuarios[email].evaluadorDesde[p.id])) : '') + ')</span>' : '') : '') + '</td>' +
           '<td><span class="badge-alcance badge-' + p.id.toLowerCase() + '">' + p.id + '</span> <span class="meses">' + p.pai + '</span></td>' +

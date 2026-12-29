@@ -1,4 +1,4 @@
-// planificacion-comun.js — renovaciones de certificados (y, más adelante, calendario).
+// planificacion-comun.js — renovaciones de certificados y eventos del calendario.
 // Igual que ofertas-comun.js: sin Firestore ni pantalla; recibe los datos ya leídos.
 //
 // Una renovación es una pareja instalación × alcance a la que le toca la inspección anual
@@ -151,6 +151,89 @@ var Planificacion = (function() {
     return 'ofertas.html?nueva=inspeccion&inst=' + encodeURIComponent(r.instalacionId) + '&alc=' + encodeURIComponent(r.alcance);
   }
 
+  // ── CALENDARIO ──
+  // Capas: inspeccion (con fecha), previsto (línea de oferta aceptada con mes previsto y sin
+  // inspección asignada: va en el mes, sin día), renovacion (toca la inspección anual),
+  // calibracion (próxima calibración de un equipo), formacion (límite PFO.01).
+  var CAPAS = [
+    { id: 'inspeccion',  nombre: 'Inspecciones' },
+    { id: 'previsto',    nombre: 'Previstas sin fecha' },
+    { id: 'renovacion',  nombre: 'Renovaciones' },
+    { id: 'calibracion', nombre: 'Calibraciones' },
+    { id: 'formacion',   nombre: 'Formación' }
+  ];
+  var ESTADO_INSP = { borrador: 'Asignada', en_curso: 'En curso', completada: 'Hecha' };
+
+  // 'DD/MM/AAAA' (equipos) → 'AAAA-MM-DD'
+  function isoDeDMY(s) {
+    var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(s || '').trim());
+    return m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) : '';
+  }
+
+  // f = { inspecciones, ofertas, instalaciones {id→ficha}, renovaciones (renovaciones()),
+  //       equipos [{id, ...}], formacion (Formacion.vencimientos()), hoy }
+  // Cada fuente es opcional: la página pasa solo lo que el usuario puede ver.
+  // → [{ capa, fecha 'AAAA-MM-DD' | mes 'AAAA-MM' (sin día), titulo, detalle, personas[emails],
+  //      estado, enlace, alcance }]
+  function eventos(f) {
+    var out = [], fichas = f.instalaciones || {};
+    (f.inspecciones || []).forEach(function(i) {
+      if (!i.fechaInspeccion) return;
+      var ficha = fichas[i.instalacionId] || {};
+      out.push({
+        capa: 'inspeccion', fecha: i.fechaInspeccion, alcance: i.tipoAlcance || '',
+        titulo: (i.codigoInstalacion || ficha.codigo || (i.nRegistro || '').split('/')[0] || '') + ' ' + (i.tipoAlcance || ''),
+        detalle: [i.nombreInstalacion || ficha.nombre, ficha.municipio || i.localidad].filter(function(x) { return x && x !== '__PENDIENTE__'; }).join(' · '),
+        personas: [i.inspectorEmail, i.inspector2Email].filter(Boolean),
+        estado: ESTADO_INSP[i.estado] || i.estado || '',
+        hecha: i.estado === 'completada',
+        enlace: (i.estado === 'completada' ? 'resultado.html?id=' : 'inspeccion.html?id=') + encodeURIComponent(i.id)
+      });
+    });
+    if (f.ofertas) {
+      var enlazadas = Ofertas.inspeccionesEnlazadas(f.ofertas);
+      f.ofertas.forEach(function(o) {
+        if (o.estado !== 'aceptada' || o.tipo === 'proyecto') return;
+        Ofertas.lineas(o, { inspecciones: f.inspecciones, enlazadas: enlazadas,
+          alcancesDe: function(id) { return (fichas[id] || {}).alcances || []; } }).forEach(function(l) {
+          if (l.estado !== 'pendiente' || !l.previsto) return;
+          var ficha = fichas[l.instalacionId] || {};
+          out.push({
+            capa: 'previsto', mes: l.previsto, alcance: l.alcance,
+            titulo: (ficha.codigo || '') + ' ' + l.alcance, detalle: (l.nombre || ficha.nombre || '') + ' · oferta ' + (o.nOferta || ''),
+            personas: [], estado: 'Sin asignar', enlace: 'ofertas.html?id=' + encodeURIComponent(o.id)
+          });
+        });
+      });
+    }
+    (f.renovaciones || []).forEach(function(r) {
+      if (r.estado === 'descartada' || r.estado === 'programada') return;
+      out.push({
+        capa: 'renovacion', fecha: r.vence, alcance: r.alcance,
+        titulo: r.codigo + ' ' + r.alcance, detalle: r.nombre + ' · ' + (r.desfavorable ? 'toca la inspección anual' : 'caduca el certificado'),
+        personas: [], estado: r.etiqueta, enlace: 'oficina.html?vista=renovar'
+      });
+    });
+    (f.equipos || []).forEach(function(e) {
+      if (e.activo === false || !e.calibracion) return;
+      var fecha = isoDeDMY(e.calibracion.fechaProxima);
+      if (!fecha) return;
+      out.push({
+        capa: 'calibracion', fecha: fecha, titulo: e.id, detalle: 'Calibración · ' + [e.tipo, e.marca, e.modelo].filter(Boolean).join(' '),
+        personas: e.asignadoA ? [e.asignadoA] : [], estado: fecha < (f.hoy || '') ? 'Caducada' : 'Vence', enlace: 'admin-equipos.html'
+      });
+    });
+    (f.formacion || []).forEach(function(v) {
+      out.push({
+        capa: 'formacion', fecha: v.fecha, alcance: v.proc,
+        titulo: (v.tipo === 'evaluacion' ? 'Evaluación ' : 'Inspección ') + v.proc,
+        detalle: v.nombre + ' · ' + (v.tipo === 'evaluacion' ? 'vence la evaluación anual (PFO.01 C)' : 'límite de 24 meses sin inspeccionar (PFO.01 D)'),
+        personas: [v.email], estado: v.fecha < (f.hoy || '') ? 'Vencido' : 'Límite', enlace: 'inspectores.html'
+      });
+    });
+    return out;
+  }
+
   return {
     DEF: DEF,
     config: config,
@@ -161,6 +244,9 @@ var Planificacion = (function() {
     ETIQUETA: ETIQUETA,
     renovaciones: renovaciones,
     textoPlazo: textoPlazo,
-    urlPrepararOferta: urlPrepararOferta
+    urlPrepararOferta: urlPrepararOferta,
+    CAPAS: CAPAS,
+    isoDeDMY: isoDeDMY,
+    eventos: eventos
   };
 })();

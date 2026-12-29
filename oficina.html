@@ -207,7 +207,7 @@
 <script src="tarifas.js?v=2"></script>
 <script src="ofertas-comun.js?v=4"></script>
 <script src="facturacion-comun.js?v=2"></script>
-<script src="planificacion-comun.js?v=1"></script>
+<script src="planificacion-comun.js?v=2"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -262,7 +262,8 @@
   var F_VACIO = { q: '', desde: '', hasta: '', cobro: '', alcance: '', insp: '', estado: '', tipo: '' };
   var F = Object.assign({}, F_VACIO);
   var alcancesConfig = []; // [[valor, texto]] desde config/empresa.alcances
-  var vistaDep    = 'inspeccion'; // 'inspeccion' | 'proyecto' | 'renovar'
+  // oficina.html?vista=renovar abre directamente «Por renovar» (enlace desde el calendario).
+  var vistaDep    = new URLSearchParams(location.search).get('vista') === 'renovar' ? 'renovar' : 'inspeccion'; // 'inspeccion' | 'proyecto' | 'renovar'
   var miEmail     = '';
   var miUsuario   = { email: '', nombre: '', rol: '' };
   var tarifasOf   = null; // config/tarifas, para valorar la diferencia de juegos al cerrar
@@ -278,6 +279,7 @@
     onReady: function(user, ud) {
       miEmail = user.email;
       miUsuario = { email: user.email, nombre: ud.nombre || '', rol: ud.rol || '' };
+      if (vistaDep === 'renovar' && !verRenovaciones()) vistaDep = 'inspeccion';
       Tarifas.cargar(db).then(function(t) { tarifasOf = t; }).catch(function() {});
       cargar();
     }
