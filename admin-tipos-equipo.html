@@ -43,6 +43,25 @@
     .modal-btns{display:flex;gap:10px;margin-top:20px}
     .btn-guardar{flex:1;padding:13px;background:var(--gold);color:white;border:none;border-radius:10px;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer}
     .btn-cancelar{padding:13px 18px;background:white;color:var(--muted);border:1.5px solid var(--border);border-radius:10px;font-family:inherit;font-size:14px;cursor:pointer}
+    .lista-item{border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:8px;background:var(--surf)}
+    .lista-item .form-row{margin-bottom:8px}
+    .lista-cab{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+    .lista-cab b{font-size:12px;flex:1}
+    .btn-mini{background:white;border:1px solid var(--border);border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;font-family:inherit}
+    .btn-mini.rojo{color:var(--red)}
+    .btn-add{width:100%;padding:9px;border:1.5px dashed var(--border);background:white;border-radius:8px;font-size:12px;color:var(--muted);cursor:pointer;font-family:inherit}
+    .lim{font-size:11px;padding:6px 8px;border-radius:6px;background:#EEF6EE;color:#2E7D32;margin-top:2px}
+    .lim.no{background:#FFF8E1;color:var(--orange)}
+    .form-3col{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+    .cotejo{display:flex;align-items:center;gap:8px;font-size:12px;padding:6px 0;border-bottom:1px solid var(--border)}
+    .cotejo span{flex:1}
+    .hist{font-size:11px;color:var(--text);padding:6px 0;border-bottom:1px solid var(--border)}
+    .hist small{color:var(--muted)}
+    .estado{font-size:10px;font-weight:700;padding:2px 7px;border-radius:6px;display:inline-block;flex-shrink:0}
+    .estado-vigente{background:#E8F5E9;color:var(--green)}
+    .estado-propuesto{background:#FFF8E1;color:var(--orange)}
+    .estado-borrador{background:var(--surf);color:var(--muted)}
+    .aviso-lista{font-size:10px;color:var(--orange);margin-top:3px}
   </style>
 </head>
 <body>
@@ -64,6 +83,7 @@
   <div id="modalBody"></div>
   <div class="modal-btns">
     <button class="btn-cancelar" onclick="cerrarModal()">Cancelar</button>
+    <button class="btn-cancelar" id="btnAprobar" onclick="aprobar()" style="display:none;color:var(--green);border-color:var(--green)">Aprobar</button>
     <button class="btn-guardar" onclick="guardar()">Guardar</button>
   </div>
 </div>
@@ -72,6 +92,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="utils.js"></script>
+<script src="equipos-comun.js?v=1"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -88,19 +109,23 @@
 
   var tiposData = [];
   var editandoId = null;
+  var cfgEquipos = {};          // config/equipos (opcional): ratioTolerancia, margenMinimoPct...
+  var miEmail = '', miNombre = '', miRol = '';
+  var borrador = null;          // copia de trabajo del tipo abierto (usos, puntos, cotejos)
+  var ALCANCES = ['PAA', 'SAE', 'FER', 'Otro'];
 
-  var FLUJO_LABEL = {
-    verificacion_interna: 'Verificación interna',
-    calibracion_externa: 'Calibración externa',
-    clase_declarada_fabricante: 'Clase declarada fabricante',
-    calibre_patron_fijo: 'Calibre patrón fijo'
-  };
+  function hoyISO() { var d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+  function puedeAprobar() { return miRol === 'admin' || miRol === 'director'; }
 
   initAuth({
     roles: ['admin', 'director', 'proyecto'],
-    onReady: function() {
+    onReady: function(user, ud) {
+      miEmail = user.email; miNombre = (ud && (ud.nombre || ud.nombreCorto)) || user.email; miRol = (ud && ud.rol) || '';
       document.getElementById('btnNuevo').style.display = 'flex';
-      cargar();
+      db.collection('config').doc('equipos').get()
+        .then(function(s) { cfgEquipos = s.exists ? s.data() : {}; })
+        .catch(function() { cfgEquipos = {}; })
+        .then(cargar);
     }
   });
 
@@ -115,25 +140,32 @@
     });
   }
 
+  function estadoHtml(t) {
+    var e = t.estado || 'borrador';
+    return '<span class="estado estado-'+e+'">'+escHtml(Equipos.ESTADOS[e] || e)+'</span>';
+  }
+
   function render() {
     if (!tiposData.length) {
       document.getElementById('content').innerHTML = '<div class="empty-state">No hay tipos de equipo definidos.</div>';
       return;
     }
-    var html = '';
+    var hoy = hoyISO(), html = '';
     tiposData.forEach(function(t) {
-      var pendiente = !t.toleranciaAbsoluta && t.tipoConfirmacion !== 'clase_declarada_fabricante';
+      var av = Equipos.avisos(t, hoy, cfgEquipos);
       html += '<div class="tipo-card" onclick="abrirEditar(\''+escHtml(t.id)+'\')">' +
         '<div class="tipo-row1"><span class="tipo-id">'+escHtml(t.id)+'</span><span class="tipo-label">'+escHtml(t.label||'')+'</span>' +
-        '<span class="badge badge-flujo">'+escHtml(FLUJO_LABEL[t.tipoConfirmacion]||t.tipoConfirmacion||'')+'</span>' +
-        (pendiente?'<span class="badge badge-pendiente">Tolerancia pendiente</span>':'') +
-        '</div>' +
-        '<div class="tipo-row2">'+escHtml(t.magnitud||'')+'</div>' +
+        '<span class="badge badge-flujo">'+escHtml(Equipos.CAMINOS[t.tipoConfirmacion]||t.tipoConfirmacion||'')+'</span>' +
+        estadoHtml(t) + '</div>' +
+        '<div class="tipo-row2">'+escHtml(t.magnitud||'')+((t.usos||[]).length ? ' · '+t.usos.length+' uso(s) en inspección' : '')+
+          (t.version ? ' · v'+t.version : '')+'</div>' +
+        (av.length ? '<div class="aviso-lista">⚠ '+escHtml(av.join(' · '))+'</div>' : '') +
         '</div>';
     });
     document.getElementById('content').innerHTML = html;
   }
 
+  // ── Campos sencillos ───────────────────────────────────────────────────
   function field(label, id, val, extra, tag) {
     tag = tag||'input';
     var inp = tag==='textarea'
@@ -142,61 +174,198 @@
     return '<div class="form-row"><label>'+label+'</label>'+inp+'</div>';
   }
 
-  function selectField(label, id, opts, val, nota) {
-    var html = '<div class="form-row"><label>'+label+'</label><select id="'+id+'">';
+  function selectField(label, id, opts, val, nota, extra) {
+    var html = '<div class="form-row"><label>'+label+'</label><select id="'+id+'" '+(extra||'')+'>';
     opts.forEach(function(o) {
-      html += '<option value="'+o.v+'"'+(o.v===(val||'')?' selected':'')+'>'+o.t+'</option>';
+      html += '<option value="'+escHtml(o.v)+'"'+(o.v===(val||'')?' selected':'')+'>'+escHtml(o.t)+'</option>';
     });
     html += '</select>' + (nota?'<div class="form-note">'+nota+'</div>':'') + '</div>';
     return html;
   }
 
-  function formHtml(t) {
-    t = t || {};
-    return '<div class="form-sec">Identificación</div>' +
-      '<div class="form-2col">' +
-        field('Código (ID)','f_id',t.id||'', editandoId?'readonly':'') +
-        field('Magnitud','f_magnitud',t.magnitud||'') +
-      '</div>' +
-      field('Etiqueta','f_label',t.label||'') +
-      '<div class="form-sec">Flujo de confirmación</div>' +
-      selectField('Tipo de confirmación','f_tipoConfirmacion',[
-        {v:'calibracion_externa', t:'Calibración externa (laboratorio)'},
-        {v:'clase_declarada_fabricante', t:'Clase declarada por fabricante'},
-        {v:'verificacion_interna', t:'Verificación interna (GUM) — próximamente'},
-        {v:'calibre_patron_fijo', t:'Calibre patrón fijo (familia SON) — próximamente'}
-      ], t.tipoConfirmacion) +
-      selectField('Regla de decisión','f_reglaDecision',[
-        {v:'', t:'— Sin definir —'},
-        {v:'limites_separados', t:'Límites separados (corrección ≤ tol. Y incertidumbre ≤ tol.)'},
-        {v:'suma_combinada', t:'Suma combinada (|corrección| + incertidumbre ≤ tol.)'}
-      ], t.reglaDecision, 'Hallazgo #8 del estudio — cómo se calcula FAVORABLE/NO_FAVORABLE.') +
-      '<div class="form-sec">Tolerancia</div>' +
-      selectField('Fuente de la tolerancia','f_fuenteTolerancia',[
-        {v:'', t:'— Sin definir —'},
-        {v:'EMP_fabricante', t:'EMP/MPE del instrumento (norma de diseño)'},
-        {v:'tolerancia_ensayo_campo', t:'Derivada del ensayo de campo'},
-        {v:'porcentaje_fondo_escala_generico', t:'% de fondo de escala genérico'},
-        {v:'formula_parametrica', t:'Fórmula paramétrica (clase declarada)'}
-      ], t.fuenteTolerancia) +
-      field('Tolerancia absoluta (valor numérico, si ya está cerrada)','f_toleranciaAbsoluta',t.toleranciaAbsoluta,'','number') +
-      field('Fórmula paramétrica (solo clase declarada, ej. FLE)','f_formulaParametrica',t.formulaParametrica||'') +
-      field('Justificación (aparece en el PDF — "Base de la validación")','f_justificacionTolerancia',t.justificacionTolerancia||'','','textarea') +
-      '<div class="toggle-row"><label>Activo</label>' +
-        '<button class="toggle'+(t.activo===false?'':' on')+'" id="f_activo" onclick="toggleActivo()"></button></div>';
+  // Campo de una fila de lista: al escribir, actualiza el borrador (sin repintar el formulario).
+  function campoLista(lista, i, k, label, val, tipo) {
+    var on = 'oninput="setLista(\''+lista+'\','+i+',\''+k+'\',this.value)"';
+    if (tipo === 'textarea') return '<div class="form-row"><label>'+label+'</label><textarea '+on+' style="min-height:44px">'+escHtml(val||'')+'</textarea></div>';
+    return '<div class="form-row"><label>'+label+'</label><input type="text" value="'+escHtml(val==null?'':val)+'" '+on+'></div>';
   }
 
-  window.toggleActivo = function() {
-    document.getElementById('f_activo').classList.toggle('on');
+  // ── Usos en inspección (de aquí sale el criterio) ─────────────────────
+  function limiteHtml(u) {
+    var lim = Equipos.limiteUso(u, cfgEquipos);
+    if (lim) return '<div class="lim">'+escHtml(lim.texto)+'</div>';
+    if (u.clase === 'referencia') return '<div class="lim no">Sin valor medible: no fija criterio, solo documenta el uso.</div>';
+    return '<div class="lim no">Falta el valor o la tolerancia para calcular el criterio.</div>';
+  }
+
+  function usoHtml(u, i) {
+    var claseOpts = Object.keys(Equipos.CLASES_USO).map(function(k){ return {v:k, t:Equipos.CLASES_USO[k]}; });
+    var alc = ALCANCES.map(function(a){ return '<option'+(a===(u.alcance||'')?' selected':'')+'>'+a+'</option>'; }).join('');
+    return '<div class="lista-item">' +
+      '<div class="lista-cab"><b>Uso '+(i+1)+'</b><button class="btn-mini rojo" onclick="quitarLista(\'usos\','+i+')">Quitar</button></div>' +
+      '<div class="form-2col">' +
+        '<div class="form-row"><label>Alcance</label><select onchange="setLista(\'usos\','+i+',\'alcance\',this.value)"><option value=""></option>'+alc+'</select></div>' +
+        campoLista('usos', i, 'descripcion', 'Qué se mide', u.descripcion) +
+      '</div>' +
+      '<div class="form-2col">' +
+        campoLista('usos', i, 'norma', 'Norma y edición (UNE-EN 12572-1:2017)', u.norma) +
+        campoLista('usos', i, 'apartado', 'Apartado / tabla', u.apartado) +
+      '</div>' +
+      campoLista('usos', i, 'cita', 'Texto literal de la norma', u.cita, 'textarea') +
+      '<div class="form-row"><label>Qué da la norma</label><select onchange="setLista(\'usos\','+i+',\'clase\',this.value,true)">' +
+        claseOpts.map(function(o){ return '<option value="'+o.v+'"'+(o.v===(u.clase||'')?' selected':'')+'>'+escHtml(o.t)+'</option>'; }).join('') +
+      '</select></div>' +
+      '<div class="form-3col">' +
+        campoLista('usos', i, 'valor', 'Valor', u.valor) +
+        campoLista('usos', i, 'tolerancia', 'Tolerancia ±', u.tolerancia) +
+        campoLista('usos', i, 'unidad', 'Unidad', u.unidad) +
+      '</div>' +
+      '<div id="lim_'+i+'">'+limiteHtml(u)+'</div>' +
+    '</div>';
+  }
+
+  // ── Medidas de verificación (puntos) ───────────────────────────────────
+  function puntoHtml(p, i) {
+    return '<div class="lista-item"><div class="lista-cab"><b>Medida '+(i+1)+'</b><button class="btn-mini rojo" onclick="quitarLista(\'puntos\','+i+')">Quitar</button></div>' +
+      '<div class="form-3col">' +
+        campoLista('puntos', i, 'etiqueta', 'Nombre', p.etiqueta) +
+        campoLista('puntos', i, 'nominal', 'Valor nominal', p.nominal) +
+        campoLista('puntos', i, 'unidad', 'Unidad', p.unidad) +
+      '</div></div>';
+  }
+
+  // ── Cotejo de normas ───────────────────────────────────────────────────
+  function cotejoHtml() {
+    var ns = Equipos.normas(borrador);
+    if (!ns.length) return '<div class="form-note">Las normas salen de los usos: añade al menos un uso con su norma.</div>';
+    var pend = Equipos.cotejoPendiente(borrador, hoyISO(), cfgEquipos);
+    return ns.map(function(n) {
+      var r = (borrador.normasCotejo || {})[n];
+      var txt = r && r.fecha ? 'Cotejada el '+r.fecha.split('-').reverse().join('/')+' por '+(r.porNombre||r.por||'') : 'Nunca cotejada';
+      var mal = pend.indexOf(n) !== -1;
+      return '<div class="cotejo"><span><b>'+escHtml(n)+'</b><br><small style="color:'+(mal?'var(--orange)':'var(--muted)')+'">'+escHtml(txt)+'</small></span>' +
+        '<button class="btn-mini" onclick="cotejar(\''+escHtml(n).replace(/'/g,"\\'")+'\')">Cotejada hoy</button></div>';
+    }).join('') + '<div class="form-note">«Cotejada hoy» = he comprobado que esta edición de la norma sigue vigente y que el apartado y el texto citados no han cambiado. Queda en el historial.</div>';
+  }
+
+  function formHtml(t) {
+    var esPunto = t.tipoConfirmacion === 'verificacion_interna' || t.tipoConfirmacion === 'calibre_patron_fijo';
+    var cm = t.criterioManual || {};
+    return '<div class="form-sec">Identificación</div>' +
+      '<div class="form-2col">' +
+        field('Código (prefijo de 3 letras)','f_id',t.id||'', editandoId?'readonly':'maxlength="4" style="text-transform:uppercase"') +
+        field('Nombre','f_label',t.label||'') +
+      '</div>' +
+      '<div class="form-2col">' +
+        field('Magnitud','f_magnitud',t.magnitud||'') +
+        field('Unidad principal','f_unidad',t.unidad||'') +
+      '</div>' +
+      '<div class="form-sec">Cómo se confirma</div>' +
+      selectField('Camino','f_tipoConfirmacion',Object.keys(Equipos.CAMINOS).map(function(k){ return {v:k, t:Equipos.CAMINOS[k]}; }), t.tipoConfirmacion, '', 'onchange="cambioCamino()"') +
+      '<div class="form-2col">' +
+        field('Periodicidad (meses)','f_periodicidad',t.periodicidadMeses==null?'':t.periodicidadMeses,'','number') +
+        selectField('Regla de decisión','f_reglaDecision',[
+          {v:'', t:'— Sin definir —'},
+          {v:'suma_combinada', t:'|corrección| + incertidumbre'},
+          {v:'limites_separados', t:'Corrección e incertidumbre por separado'}
+        ], t.reglaDecision || '') +
+      '</div>' +
+
+      '<div class="form-sec">Usos en inspección → criterio de aceptación</div>' +
+      '<div class="form-note" style="margin-bottom:8px">Cada medida de inspección que se hace con este equipo, con la norma de la que sale. El criterio se calcula solo: ' +
+        'con margen en la norma, |C|+U ≤ 1/'+Equipos.config(cfgEquipos).ratioTolerancia+' del margen; con solo un valor, se ensaya un '+Equipos.config(cfgEquipos).margenMinimoPct+' % por encima y |C|+U debe ser menor que ese exceso.</div>' +
+      '<div id="usosLista">'+(borrador.usos||[]).map(usoHtml).join('')+'</div>' +
+      '<button class="btn-add" onclick="anadirLista(\'usos\')">+ Añadir uso en inspección</button>' +
+
+      '<div class="form-sec">Criterio sin norma (solo si no sale de ningún uso)</div>' +
+      '<div class="form-2col">' +
+        field('Límite |C|+U','f_cm_limite',cm.limite==null?'':cm.limite) +
+        field('Unidad','f_cm_unidad',cm.unidad||'') +
+      '</div>' +
+      field('Justificación (obligatoria si se pone límite)','f_cm_just',cm.justificacion||'','','textarea') +
+
+      '<div id="secPuntos" style="'+(esPunto?'':'display:none')+'">' +
+        '<div class="form-sec">Verificación: medidas, patrón y método</div>' +
+        '<div class="form-2col">' +
+          field('Repeticiones por medida','f_repeticiones',t.repeticiones==null?'':t.repeticiones,'','number') +
+          field('Patrones admitidos (códigos de tipo, separados por coma)','f_patrones',(t.patrones||[]).join(', ')) +
+        '</div>' +
+        '<div id="puntosLista">'+(borrador.puntos||[]).map(puntoHtml).join('')+'</div>' +
+        '<button class="btn-add" onclick="anadirLista(\'puntos\')">+ Añadir medida</button>' +
+        field('Método / instrucciones','f_metodo',t.metodo||'','style="margin-top:8px"','textarea') +
+      '</div>' +
+
+      '<div class="form-sec">Cotejo de normas</div><div id="cotejoLista">'+cotejoHtml()+'</div>' +
+
+      (t.justificacionTolerancia ? '<div class="form-sec">Criterio anterior (solo consulta)</div><div class="form-note">'+escHtml(t.justificacionTolerancia)+
+        (t.toleranciaAbsoluta!=null?' — tolerancia '+escHtml(String(t.toleranciaAbsoluta)):'')+'</div>' : '') +
+
+      '<div class="form-sec">Estado y cambio</div>' +
+      '<div style="margin-bottom:8px">'+estadoHtml(t)+(t.version?' <small style="color:var(--muted)">versión '+t.version+'</small>':'')+'</div>' +
+      field('Motivo del cambio (obligatorio si cambias algo; queda en el historial)','f_motivo','','','textarea') +
+      '<div class="toggle-row"><label>Activo</label>' +
+        '<button class="toggle'+(t.activo===false?'':' on')+'" id="f_activo" onclick="toggleActivo()"></button></div>' +
+      '<div class="form-sec">Historial</div><div id="historial"><div class="form-note">'+(editandoId?'Cargando…':'Sin historial (tipo nuevo).')+'</div></div>';
+  }
+
+  window.toggleActivo = function() { document.getElementById('f_activo').classList.toggle('on'); };
+  window.cambioCamino = function() {
+    var v = document.getElementById('f_tipoConfirmacion').value;
+    document.getElementById('secPuntos').style.display = (v === 'verificacion_interna' || v === 'calibre_patron_fijo') ? '' : 'none';
   };
+
+  window.setLista = function(lista, i, k, v, repintar) {
+    borrador[lista][i][k] = v;
+    if (lista === 'usos') {
+      var el = document.getElementById('lim_'+i);
+      if (el) el.innerHTML = limiteHtml(borrador.usos[i]);
+      if (k === 'norma') document.getElementById('cotejoLista').innerHTML = cotejoHtml();
+    }
+  };
+  window.anadirLista = function(lista) {
+    borrador[lista] = borrador[lista] || [];
+    borrador[lista].push(lista === 'usos' ? { clase: 'tolerancia' } : {});
+    pintarLista(lista);
+  };
+  window.quitarLista = function(lista, i) {
+    if (!confirm('¿Quitar este elemento?')) return;
+    borrador[lista].splice(i, 1);
+    pintarLista(lista);
+  };
+  function pintarLista(lista) {
+    if (lista === 'usos') {
+      document.getElementById('usosLista').innerHTML = borrador.usos.map(usoHtml).join('');
+      document.getElementById('cotejoLista').innerHTML = cotejoHtml();
+    } else {
+      document.getElementById('puntosLista').innerHTML = borrador.puntos.map(puntoHtml).join('');
+    }
+  }
+  window.cotejar = function(n) {
+    borrador.normasCotejo = Object.assign({}, borrador.normasCotejo || {});
+    borrador.normasCotejo[n] = { fecha: hoyISO(), por: miEmail, porNombre: miNombre };
+    borrador._cotejadas = (borrador._cotejadas || []).concat([n]);
+    document.getElementById('cotejoLista').innerHTML = cotejoHtml();
+  };
+
+  function abrir(t) {
+    borrador = {
+      usos: JSON.parse(JSON.stringify(t.usos || [])),
+      puntos: JSON.parse(JSON.stringify(t.puntos || [])),
+      normasCotejo: JSON.parse(JSON.stringify(t.normasCotejo || {})),
+      _cotejadas: []
+    };
+    document.getElementById('modalBody').innerHTML = formHtml(t);
+    document.getElementById('btnAprobar').style.display = (editandoId && t.estado === 'propuesto' && puedeAprobar()) ? '' : 'none';
+    document.getElementById('overlay').classList.add('open');
+    document.getElementById('modal').classList.add('open');
+    document.getElementById('modal').scrollTop = 0;
+    if (editandoId) cargarHistorial(editandoId);
+  }
 
   window.abrirNuevo = function() {
     editandoId = null;
     document.getElementById('modalTitulo').textContent = 'Nuevo tipo de equipo';
-    document.getElementById('modalBody').innerHTML = formHtml(null);
-    document.getElementById('overlay').classList.add('open');
-    document.getElementById('modal').classList.add('open');
-    document.getElementById('modal').scrollTop = 0;
+    abrir({ tipoConfirmacion: 'calibracion_externa', reglaDecision: 'suma_combinada' });
   };
 
   window.abrirEditar = function(id) {
@@ -204,10 +373,7 @@
     if (!t) return;
     editandoId = id;
     document.getElementById('modalTitulo').textContent = id + ' · ' + (t.label||'');
-    document.getElementById('modalBody').innerHTML = formHtml(t);
-    document.getElementById('overlay').classList.add('open');
-    document.getElementById('modal').classList.add('open');
-    document.getElementById('modal').scrollTop = 0;
+    abrir(t);
   };
 
   window.cerrarModal = function() {
@@ -215,30 +381,111 @@
     document.getElementById('modal').classList.remove('open');
   };
 
+  var CAMPO_TXT = { label:'Nombre', magnitud:'Magnitud', unidad:'Unidad', tipoConfirmacion:'Camino', periodicidadMeses:'Periodicidad',
+    reglaDecision:'Regla de decisión', repeticiones:'Repeticiones', puntos:'Medidas', patrones:'Patrones', metodo:'Método',
+    usos:'Usos en inspección', criterioManual:'Criterio sin norma', activo:'Activo' };
+
+  function cargarHistorial(id) {
+    db.collection('tiposEquipo').doc(id).collection('historial').orderBy('version', 'desc').get().then(function(snap) {
+      var el = document.getElementById('historial');
+      if (!el) return;
+      if (snap.empty) { el.innerHTML = '<div class="form-note">Sin cambios registrados todavía.</div>'; return; }
+      el.innerHTML = snap.docs.map(function(d) {
+        var h = d.data();
+        var que = h.accion === 'aprobacion' ? 'Aprobado (vigente)'
+                : h.accion === 'cotejo' ? 'Cotejo de norma: '+(h.normas||[]).join(', ')
+                : (h.cambios||[]).map(function(c){ return CAMPO_TXT[c.campo]||c.campo; }).join(', ') || 'Alta';
+        return '<div class="hist"><b>v'+(h.version||'?')+'</b> · '+escHtml((h.fecha||'').split('-').reverse().join('/'))+' · '+escHtml(h.porNombre||h.por||'')+
+          '<br>'+escHtml(que)+(h.motivo?'<br><small>Motivo: '+escHtml(h.motivo)+'</small>':'')+'</div>';
+      }).join('');
+    }).catch(function(e) {
+      var el = document.getElementById('historial');
+      if (el) el.innerHTML = '<div class="form-note">No se pudo leer el historial: '+escHtml(e.message)+'</div>';
+    });
+  }
+
+  // Limpia una lista: quita filas vacías y pasa a número los campos numéricos.
+  function limpiaUsos(us) {
+    return (us || []).map(function(u) {
+      return { alcance: u.alcance||'', descripcion: (u.descripcion||'').trim(), norma: (u.norma||'').trim(),
+               apartado: (u.apartado||'').trim(), cita: (u.cita||'').trim(), clase: u.clase||'tolerancia',
+               valor: Equipos.num(u.valor), tolerancia: Equipos.num(u.tolerancia), unidad: (u.unidad||'').trim() };
+    }).filter(function(u) { return u.descripcion || u.norma || u.valor != null || u.tolerancia != null; });
+  }
+  function limpiaPuntos(ps) {
+    return (ps || []).map(function(p) {
+      return { etiqueta: (p.etiqueta||'').trim(), nominal: Equipos.num(p.nominal), unidad: (p.unidad||'').trim() };
+    }).filter(function(p) { return p.etiqueta || p.nominal != null; });
+  }
+
+  function leerFormulario() {
+    var v = function(id){ return document.getElementById(id).value.trim(); };
+    var lim = Equipos.num(v('f_cm_limite'));
+    return {
+      label: v('f_label'), magnitud: v('f_magnitud'), unidad: v('f_unidad'),
+      tipoConfirmacion: v('f_tipoConfirmacion'),
+      periodicidadMeses: Equipos.num(v('f_periodicidad')),
+      reglaDecision: v('f_reglaDecision') || null,
+      repeticiones: Equipos.num(v('f_repeticiones')),
+      patrones: v('f_patrones').split(',').map(function(s){ return s.trim().toUpperCase(); }).filter(Boolean),
+      metodo: v('f_metodo'),
+      usos: limpiaUsos(borrador.usos),
+      puntos: limpiaPuntos(borrador.puntos),
+      criterioManual: lim == null ? null : { limite: lim, unidad: v('f_cm_unidad'), justificacion: v('f_cm_just') },
+      activo: document.getElementById('f_activo').classList.contains('on')
+    };
+  }
+
   window.guardar = function() {
     var id = editandoId || document.getElementById('f_id').value.trim().toUpperCase();
-    if (!id) { alert('El código es obligatorio.'); return; }
-    var activo = document.getElementById('f_activo').classList.contains('on');
-    var tolAbs = document.getElementById('f_toleranciaAbsoluta').value;
-    var data = {
-      label:        document.getElementById('f_label').value.trim(),
-      magnitud:     document.getElementById('f_magnitud').value.trim(),
-      tipoConfirmacion:     document.getElementById('f_tipoConfirmacion').value,
-      reglaDecision:        document.getElementById('f_reglaDecision').value || null,
-      fuenteTolerancia:     document.getElementById('f_fuenteTolerancia').value || null,
-      toleranciaAbsoluta:   tolAbs ? parseFloat(tolAbs) : null,
-      formulaParametrica:   document.getElementById('f_formulaParametrica').value.trim() || null,
-      justificacionTolerancia: document.getElementById('f_justificacionTolerancia').value.trim(),
-      activo: activo,
-      version: (tiposData.find(function(x){return x.id===id;})||{}).version || 1
-    };
+    if (!/^[A-Z]{2,4}$/.test(id)) { alert('El código debe ser de 2 a 4 letras (p. ej. FLE).'); return; }
+    if (!editandoId && tiposData.some(function(x){ return x.id === id; })) { alert('Ya existe un tipo con el código '+id+'.'); return; }
+    var antes = editandoId ? tiposData.find(function(x){ return x.id===id; }) : {};
+    var datos = leerFormulario();
+    if (datos.criterioManual && !datos.criterioManual.justificacion) { alert('Si pones un criterio sin norma, escribe su justificación.'); return; }
+    var cambios = Equipos.cambios(antes, datos);
+    var cotejadas = borrador._cotejadas.filter(function(n, i, a){ return a.indexOf(n) === i; });
+    var motivo = document.getElementById('f_motivo').value.trim();
+    if (!cambios.length && !cotejadas.length) { cerrarModal(); return; }
+    if (cambios.length && !motivo) { alert('Escribe el motivo del cambio: queda en el historial para justificarlo ante ENAC.'); return; }
+
+    var version = (antes.version || 0) + 1;
+    var ref = db.collection('tiposEquipo').doc(id);
+    var batch = db.batch();
+    var datosTipo = Object.assign({}, datos, { normasCotejo: borrador.normasCotejo, version: version });
+    // Un cambio del procedimiento vuelve a dejarlo «propuesto»: alguien con permiso lo aprueba.
+    if (cambios.length) datosTipo.estado = 'propuesto';
+    batch.set(ref, datosTipo, { merge: true });
+    var hist = { version: version, fecha: hoyISO(), en: firebase.firestore.FieldValue.serverTimestamp(),
+                 por: miEmail, porNombre: miNombre, motivo: motivo };
+    if (cambios.length) {
+      batch.set(ref.collection('historial').doc(), Object.assign({}, hist, {
+        accion: editandoId ? 'cambio' : 'alta', cambios: cambios, estado: 'propuesto',
+        cotejadas: cotejadas }));
+    } else {
+      batch.set(ref.collection('historial').doc(), Object.assign({}, hist, { accion: 'cotejo', normas: cotejadas }));
+    }
     var btn = document.querySelector('.btn-guardar');
     btn.disabled = true; btn.textContent = 'Guardando...';
-    db.collection('tiposEquipo').doc(id).set(data, {merge:true}).then(function() {
-      cerrarModal();
-      cargar();
-    }).catch(function(e){ alert('Error: '+e.message); })
-    .finally(function(){ btn.disabled=false; btn.textContent='Guardar'; });
+    batch.commit().then(function() { cerrarModal(); cargar(); })
+      .catch(function(e){ alert('Error: '+e.message); })
+      .finally(function(){ btn.disabled=false; btn.textContent='Guardar'; });
+  };
+
+  // Aprobar un procedimiento propuesto (director o admin): pasa a vigente y queda en el historial.
+  window.aprobar = function() {
+    var t = tiposData.find(function(x){ return x.id===editandoId; });
+    if (!t || t.estado !== 'propuesto' || !puedeAprobar()) return;
+    var pend = Equipos.cotejoPendiente(t, hoyISO(), cfgEquipos);
+    if (pend.length && !confirm('Hay normas sin cotejar ('+pend.join(', ')+'). ¿Aprobar igualmente?')) return;
+    if (!confirm('¿Aprobar el procedimiento de '+t.id+' (v'+t.version+') y dejarlo vigente?')) return;
+    var ref = db.collection('tiposEquipo').doc(t.id);
+    var version = (t.version || 0) + 1;
+    var batch = db.batch();
+    batch.set(ref, { estado: 'vigente', version: version, aprobadoPor: miEmail, aprobadoPorNombre: miNombre, aprobadoEn: hoyISO() }, { merge: true });
+    batch.set(ref.collection('historial').doc(), { version: version, fecha: hoyISO(), en: firebase.firestore.FieldValue.serverTimestamp(),
+      por: miEmail, porNombre: miNombre, accion: 'aprobacion', estado: 'vigente', motivo: document.getElementById('f_motivo').value.trim() });
+    batch.commit().then(function() { cerrarModal(); cargar(); }).catch(function(e){ alert('Error: '+e.message); });
   };
 </script>
 </body>

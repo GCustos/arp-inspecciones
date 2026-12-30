@@ -252,6 +252,14 @@ service cloud.firestore {
     match /tiposEquipo/{tipoId} {
       allow read:  if isAuth();
       allow write: if isAuth() && isAdminLike();
+
+      // Historial del procedimiento (cambios de criterio, cotejos de norma, aprobaciones):
+      // evidencia para ENAC, así que se añade pero nunca se modifica ni se borra.
+      match /historial/{hId} {
+        allow read:   if isAuth() && isAdminLike();
+        allow create: if isAuth() && isAdminLike() && request.resource.data.por == myEmail();
+        allow update, delete: if false;
+      }
     }
 
     // ── certificados-publicos ──────────────────────────────────────────────

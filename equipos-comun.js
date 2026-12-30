@@ -1,0 +1,140 @@
+// equipos-comun.js — criterio de aceptación de cada tipo de equipo, derivado de su uso en inspección.
+// Igual que los demás *-comun.js: sin Firestore ni pantalla; recibe los datos ya leídos.
+//
+// El criterio NO se elige a mano: sale de lo que el equipo tiene que medir en cada inspección
+// (ISO/IEC 17020 6.2.3 «adecuación para su uso previsto»; ILAC P15 6.2.6 n3 «required accuracy
+// and measurement range»). Cada tipo de equipo (tiposEquipo/{id}) guarda:
+//   usos[] = { alcance, descripcion, norma, apartado, cita, clase, valor, tolerancia, unidad }
+//     clase 'tolerancia' → la norma da un margen (p. ej. 60 ± 10 s): el equipo vale si
+//                          |corrección| + U ≤ tolerancia / ratioTolerancia.
+//     clase 'minimo'     → la norma da solo un valor (p. ej. 6,6 kN): se ensaya un margenMinimoPct
+//                          por encima (redondeado) y el equipo vale si |C| + U < ese margen.
+//     clase 'referencia' → el equipo se usa pero la norma no fija valor medible (solo se documenta).
+//   criterioManual = { limite, unidad, justificacion } → cuando no se deriva de una norma (se dice por qué).
+//   puntos[], repeticiones, patrones[], metodo, periodicidadMeses → cómo se verifica / calibra.
+//   normasCotejo = { '<norma>': { fecha:'AAAA-MM-DD', por, porNombre } } → última comprobación de
+//                  que la norma sigue vigente y sin cambios.
+// Los números de la regla (1/3, 5 %, redondeo) están en config/equipos para que cada entidad fije
+// los suyos; aquí solo los valores por defecto.
+var Equipos = (function() {
+
+  var DEF = {
+    ratioTolerancia: 3,      // |C| + U ≤ tolerancia / 3
+    margenMinimoPct: 5,      // ensayo un 5 % por encima del valor de la norma…
+    redondeoMinimo: 0.1,     // …redondeado a esta resolución (en la unidad del uso)
+    avisoCotejoMeses: 12     // norma sin cotejar desde hace más de esto → «revisar norma»
+  };
+  function config(cfg) { return Object.assign({}, DEF, cfg || {}); }
+
+  var CAMINOS = {
+    verificacion_interna:       'Verificación interna',
+    calibracion_externa:        'Calibración de laboratorio',
+    clase_declarada_fabricante: 'Clase declarada por el fabricante',
+    calibre_patron_fijo:        'Calibre patrón fijo'
+  };
+  var CLASES_USO = {
+    tolerancia: 'La norma da un margen (±)',
+    minimo:     'La norma da solo un valor mínimo',
+    referencia: 'Sin valor medible (solo se documenta)'
+  };
+  var ESTADOS = { borrador: 'Borrador', propuesto: 'Propuesto, pendiente de aprobar', vigente: 'Vigente' };
+
+  // Redondeo sin arrastrar decimales de coma flotante (6.6*1.05 = 6.930000000000001).
+  function redondea(x, paso) {
+    var dec = Math.max(0, -Math.floor(Math.log10(paso)) + 2);
+    return parseFloat((Math.round(x / paso) * paso).toFixed(dec));
+  }
+  function num(v) { var n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(n) ? null : n; }
+  function fmt(n) { return n == null ? '' : String(parseFloat(Number(n).toFixed(3))).replace('.', ','); }
+
+  // Límite que impone un uso concreto. Devuelve null si el uso no fija ninguno.
+  //   { limite, unidad, objetivo?, texto }
+  function limiteUso(uso, cfg) {
+    var c = config(cfg), u = uso || {}, ud = u.unidad || '';
+    var valor = num(u.valor), tol = num(u.tolerancia);
+    if (u.clase === 'tolerancia' && tol != null && tol > 0) {
+      var lim = parseFloat((tol / c.ratioTolerancia).toFixed(6));
+      return { limite: lim, unidad: ud,
+        texto: 'Tolerancia de la norma ± ' + fmt(tol) + ' ' + ud + ' → |C| + U ≤ ' + fmt(tol) + ' / ' +
+               c.ratioTolerancia + ' = ' + fmt(lim) + ' ' + ud };
+    }
+    if (u.clase === 'minimo' && valor != null && valor > 0) {
+      var obj = redondea(valor * (1 + c.margenMinimoPct / 100), c.redondeoMinimo);
+      if (obj <= valor) obj = redondea(valor + c.redondeoMinimo, c.redondeoMinimo);
+      var margen = parseFloat((obj - valor).toFixed(6));
+      return { limite: margen, unidad: ud, objetivo: obj,
+        texto: 'Valor de la norma ' + fmt(valor) + ' ' + ud + ' → se ensaya hasta una lectura de ' + fmt(obj) + ' ' + ud +
+               ' (+' + c.margenMinimoPct + ' %, redondeado) → |C| + U < ' + fmt(margen) + ' ' + ud };
+    }
+    return null;
+  }
+
+  // Criterio del tipo: el límite de cada uso. No se reduce a un único número: un límite de clase
+  // 'minimo' vale en SU punto de ensayo (el dinamómetro tiene que cumplir < 0,3 kN a 6,6 kN y
+  // < 0,1 kN a 2,4 kN), y uno de clase 'tolerancia' en todo el rango de esa medida.
+  //   { manual, usos:[{uso, lim}], definido }
+  function criterio(tipo, cfg) {
+    var t = tipo || {};
+    var usos = (t.usos || []).map(function(u) { return { uso: u, lim: limiteUso(u, cfg) }; });
+    var manual = t.criterioManual && num(t.criterioManual.limite) != null ? t.criterioManual : null;
+    return { manual: manual, usos: usos,
+             definido: !!manual || usos.some(function(x) { return !!x.lim; }) };
+  }
+
+  // Normas citadas en los usos (sin repetir, en orden de aparición).
+  function normas(tipo) {
+    var vistas = {}, out = [];
+    ((tipo && tipo.usos) || []).forEach(function(u) {
+      var n = (u.norma || '').trim();
+      if (n && !vistas[n]) { vistas[n] = 1; out.push(n); }
+    });
+    return out;
+  }
+
+  function mesesEntre(isoA, isoB) {
+    var a = new Date(isoA + 'T12:00:00'), b = new Date(isoB + 'T12:00:00');
+    return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()) - (b.getDate() < a.getDate() ? 1 : 0);
+  }
+
+  // Normas que hay que volver a cotejar: nunca cotejadas o cotejadas hace más de avisoCotejoMeses.
+  function cotejoPendiente(tipo, hoy, cfg) {
+    var c = config(cfg), cot = (tipo && tipo.normasCotejo) || {};
+    return normas(tipo).filter(function(n) {
+      var r = cot[n];
+      return !r || !r.fecha || mesesEntre(r.fecha, hoy) >= c.avisoCotejoMeses;
+    });
+  }
+
+  // Avisos del tipo para el listado (qué le falta para estar completo).
+  function avisos(tipo, hoy, cfg) {
+    var t = tipo || {}, out = [];
+    if (t.tipoConfirmacion !== 'clase_declarada_fabricante' && !criterio(t, cfg).definido) out.push('Sin criterio de aceptación');
+    if (!(t.usos || []).length && !t.criterioManual) out.push('Sin usos en inspección');
+    if (t.tipoConfirmacion === 'verificacion_interna' && !(t.puntos || []).length) out.push('Sin medidas de verificación');
+    var pend = cotejoPendiente(t, hoy, cfg);
+    if (pend.length) out.push('Norma sin cotejar (' + pend.length + ')');
+    if (t.estado === 'propuesto') out.push('Pendiente de aprobar');
+    return out;
+  }
+
+  // Campos que forman el procedimiento: lo que se compara para el historial de cambios.
+  var CAMPOS = ['label', 'magnitud', 'unidad', 'tipoConfirmacion', 'periodicidadMeses', 'reglaDecision',
+                'repeticiones', 'puntos', 'patrones', 'metodo', 'usos', 'criterioManual', 'activo'];
+
+  // Diferencias entre dos versiones del tipo: [{campo, antes, despues}] (valores en JSON legible).
+  // Vacío ('' / [] / null / undefined) cuenta como lo mismo: abrir y guardar sin tocar nada no es un cambio.
+  function vacio(v) { return v == null || v === '' || (Array.isArray(v) && !v.length) ? null : v; }
+  function cambios(antes, despues) {
+    var a = antes || {}, d = despues || {};
+    return CAMPOS.filter(function(k) {
+      if (k === 'activo') return (a.activo !== false) !== (d.activo !== false);
+      return JSON.stringify(vacio(a[k])) !== JSON.stringify(vacio(d[k]));
+    }).map(function(k) { return { campo: k, antes: vacio(a[k]), despues: vacio(d[k]) }; });
+  }
+
+  return {
+    DEF: DEF, config: config, CAMINOS: CAMINOS, CLASES_USO: CLASES_USO, ESTADOS: ESTADOS, CAMPOS: CAMPOS,
+    num: num, fmt: fmt, redondea: redondea, limiteUso: limiteUso, criterio: criterio,
+    normas: normas, cotejoPendiente: cotejoPendiente, avisos: avisos, cambios: cambios, mesesEntre: mesesEntre
+  };
+})();
