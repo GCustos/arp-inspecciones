@@ -494,7 +494,9 @@
       '<div class="form-sec">Comprobación FSG (validación de esta calibración)</div>' +
       '<div id="calExtraWrap">'+calExtraHtml(tipoDef)+'</div>' +
       (editandoId
-        ? '<div class="form-sec">Histórico de calibraciones</div><div id="historicoCal" class="form-note">Cargando…</div>'
+        ? '<div class="form-sec">Histórico de calibraciones</div>' +
+          (esAdminPleno ? '<a class="btn-mini" style="display:inline-block;margin-bottom:6px;padding:7px 12px;border:1.5px solid var(--gold);border-radius:8px;color:var(--gold);font-size:12px;font-weight:700;text-decoration:none" href="confirmacion-equipo.html?equipo='+encodeURIComponent(editandoId)+'">Registrar calibración / verificación (FSG.07-2)</a>' : '') +
+          '<div id="historicoCal" class="form-note">Cargando…</div>'
         : '<div class="form-note" style="margin-top:6px">El histórico de calibraciones se registra a partir de que se guarde el equipo por primera vez.</div>');
   }
 

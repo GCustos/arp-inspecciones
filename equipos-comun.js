@@ -132,9 +132,75 @@ var Equipos = (function() {
     }).map(function(k) { return { campo: k, antes: vacio(a[k]), despues: vacio(d[k]) }; });
   }
 
+  // ── Confirmación de un equipo (FSG.07-2) ─────────────────────────────
+  // Comprobaciones que hay que pasar: una por cada uso que fija límite, o la del criterio sin norma.
+  //   [{ id, texto, limite, unidad, objetivo?, estricto }]  (estricto: '<' en vez de '≤', clase 'minimo')
+  function comprobaciones(tipo, cfg) {
+    var cr = criterio(tipo, cfg), out = [];
+    cr.usos.forEach(function(x, i) {
+      if (!x.lim) return;
+      var u = x.uso;
+      out.push({ id: 'u' + i, limite: x.lim.limite, unidad: x.lim.unidad, objetivo: x.lim.objetivo,
+        estricto: u.clase === 'minimo',
+        texto: [u.alcance, u.descripcion].filter(Boolean).join(' · ') + (u.norma ? ' (' + u.norma + (u.apartado ? ', ' + u.apartado : '') + ')' : ''),
+        explicacion: x.lim.texto });
+    });
+    if (cr.manual) out.push({ id: 'manual', limite: num(cr.manual.limite), unidad: cr.manual.unidad || '', estricto: false,
+      texto: 'Criterio sin norma', explicacion: cr.manual.justificacion || '' });
+    return out;
+  }
+
+  // Resultado de una comprobación con su corrección (c) e incertidumbre (u) en ese punto.
+  // regla 'limites_separados': |c| y u, cada uno por separado, dentro del límite; si no, |c| + u.
+  function pasa(comp, c, u, regla) {
+    c = num(c); u = num(u);
+    if (c == null || u == null || comp.limite == null) return null;
+    var dentro = function(x) { return comp.estricto ? x < comp.limite : x <= comp.limite + 1e-9; };
+    return regla === 'limites_separados' ? (dentro(Math.abs(c)) && dentro(u)) : dentro(Math.abs(c) + u);
+  }
+
+  // Verificación interna: media de las lecturas de cada medida y su corrección (media − nominal).
+  function puntosMedidos(puntos) {
+    return (puntos || []).map(function(p) {
+      var ls = (p.lecturas || []).map(num).filter(function(x) { return x != null; });
+      var media = ls.length ? ls.reduce(function(a, b) { return a + b; }, 0) / ls.length : null;
+      var nom = num(p.nominal);
+      return Object.assign({}, p, { media: media == null ? null : parseFloat(media.toFixed(6)),
+        correccion: media == null || nom == null ? null : parseFloat((media - nom).toFixed(6)) });
+    });
+  }
+  // Mayor |corrección| de las medidas (de la unidad indicada, si se indica).
+  function correccionMaxima(puntosM, unidad) {
+    var m = null;
+    (puntosM || []).forEach(function(p) {
+      if (p.correccion == null) return;
+      if (unidad && p.unidad && p.unidad !== unidad) return;
+      var a = Math.abs(p.correccion);
+      if (m == null || a > m) m = a;
+    });
+    return m;
+  }
+
+  // Dictamen global: FAVORABLE si todas las comprobaciones pasan; null si falta algún dato.
+  function dictamen(resultados) {
+    if (!resultados || !resultados.length) return null;
+    if (resultados.some(function(r) { return r.pasa === false; })) return 'NO_FAVORABLE';
+    if (resultados.some(function(r) { return r.pasa == null; })) return null;
+    return 'FAVORABLE';
+  }
+
+  // Próxima confirmación: AAAA-MM-DD + meses.
+  function sumaMeses(iso, meses) {
+    if (!iso || !meses) return '';
+    var d = new Date(iso + 'T12:00:00'); d.setMonth(d.getMonth() + meses);
+    return d.toISOString().slice(0, 10);
+  }
+
   return {
     DEF: DEF, config: config, CAMINOS: CAMINOS, CLASES_USO: CLASES_USO, ESTADOS: ESTADOS, CAMPOS: CAMPOS,
     num: num, fmt: fmt, redondea: redondea, limiteUso: limiteUso, criterio: criterio,
-    normas: normas, cotejoPendiente: cotejoPendiente, avisos: avisos, cambios: cambios, mesesEntre: mesesEntre
+    normas: normas, cotejoPendiente: cotejoPendiente, avisos: avisos, cambios: cambios, mesesEntre: mesesEntre,
+    comprobaciones: comprobaciones, pasa: pasa, puntosMedidos: puntosMedidos, correccionMaxima: correccionMaxima,
+    dictamen: dictamen, sumaMeses: sumaMeses
   };
 })();

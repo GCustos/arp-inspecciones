@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="theme-color" content="#C8993A">
+  <title>Confirmación de equipo - ARP</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .content{padding:12px 16px;max-width:760px;margin:0 auto;padding-bottom:90px}
+    .card{background:white;border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+    .card h3{font-size:13px;margin:0 0 8px;color:var(--dark)}
+    .eq-id{font-family:monospace;font-weight:700;font-size:14px}
+    .muted{color:var(--muted);font-size:11px}
+    .form-sec{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:16px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--border)}
+    .form-row{margin-bottom:10px}
+    .form-row label{display:block;font-size:11px;font-weight:600;color:var(--muted);margin-bottom:3px}
+    .form-row input,.form-row select,.form-row textarea{width:100%;padding:9px 11px;border:1.5px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px;box-sizing:border-box;background:white}
+    .form-row textarea{min-height:50px;resize:vertical}
+    .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+    table.med{width:100%;border-collapse:collapse;font-size:12px}
+    table.med th,table.med td{border:1px solid var(--border);padding:4px;text-align:center}
+    table.med input{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:4px;padding:5px;font-size:12px;text-align:center}
+    .comp{border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:8px}
+    .comp .t{font-size:12px;font-weight:600}
+    .comp .e{font-size:11px;color:var(--muted);margin:2px 0 6px}
+    .res{font-size:12px;font-weight:700;padding:4px 8px;border-radius:6px;display:inline-block;margin-top:4px}
+    .res.ok{background:#E8F5E9;color:var(--green)} .res.no{background:#FFEBEE;color:var(--red)} .res.pd{background:var(--surf);color:var(--muted)}
+    .aviso{background:#FFF8E1;border:1px solid #FFE082;color:#8D6E00;border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:10px}
+    .aviso.rojo{background:#FFEBEE;border-color:#FFCDD2;color:var(--red)}
+    .dict{font-size:15px;font-weight:800;text-align:center;padding:10px;border-radius:8px;margin:10px 0}
+    .reg{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px}
+    .reg span{flex:1}
+    .btn{padding:11px 16px;border-radius:10px;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;border:1.5px solid var(--border);background:white;color:var(--text)}
+    .btn.prim{background:var(--gold);color:white;border-color:var(--gold)}
+    .btn.mini{padding:5px 10px;font-size:11px;font-weight:600}
+    .barra{position:fixed;bottom:0;left:0;right:0;background:white;border-top:1px solid var(--border);padding:10px 16px;display:flex;gap:10px;justify-content:center}
+    .check{display:flex;gap:8px;align-items:flex-start;font-size:12px;margin:6px 0}
+  </style>
+</head>
+<body>
+
+<div class="app-header">
+  <button class="btn-back" onclick="location.href='admin-equipos.html'">&#8592;</button>
+  <div class="hdr-mark" onclick="location.href='index.html'" style="cursor:pointer" title="Inicio">ARP</div>
+  <div class="hdr-title" id="hdrTitulo">Confirmación de equipo</div>
+</div>
+
+<div class="content" id="content"><div class="spinner"></div></div>
+<div class="barra" id="barra" style="display:none">
+  <button class="btn" onclick="verPDF()">Vista previa PDF</button>
+  <button class="btn prim" id="btnGuardar" onclick="guardar()">Guardar registro</button>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="utils.js"></script>
+<script src="logo.js"></script>
+<script src="equipos-comun.js?v=2"></script>
+<script src="fsg-pdf.js?v=1"></script>
+<script>
+  if (!firebase.apps.length) {
+    firebase.initializeApp({
+      apiKey:"AIzaSyDncKj2_RBJWgzzjOn2079x47pf_ycGFlc",
+      authDomain:"arp-inspecciones.firebaseapp.com",
+      projectId:"arp-inspecciones",
+      storageBucket:"arp-inspecciones.firebasestorage.app",
+      messagingSenderId:"35880168451",
+      appId:"1:35880168451:web:090e3c250b4416ed0b3236"
+    });
+  }
+  var auth = firebase.auth();
+  var db = firebase.firestore();
+
+  // Registro de confirmación metrológica de un equipo (FSG.07-2): calibración de laboratorio o
+  // verificación interna. El criterio NO se teclea aquí: sale del tipo de equipo
+  // (admin-tipos-equipo.html, Equipos.comprobaciones). Cada registro es un documento nuevo e
+  // inmutable en equipos/{id}/calibraciones (las reglas no dejan modificarlo ni borrarlo).
+  var equipoId = new URLSearchParams(location.search).get('equipo') || '';
+  var equipo = null, tipo = null, cfgEquipos = {}, empresa = {}, todosEquipos = [], usuarios = [], registros = [];
+  var yo = { email: '', nombre: '', rol: '' };
+  var lecturas = [];        // [punto][repetición] (verificación interna)
+  var valoresComp = {};     // id comprobación → { c, u } (calibración de laboratorio)
+
+  function hoy() { return hoyLocalISO(); }
+  function dmy(iso) { return iso ? iso.split('-').reverse().join('/') : ''; }
+  function isoDeDMY(s) { var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s || ''); return m ? m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0') : ''; }
+  function esVerif() { return tipo && (tipo.tipoConfirmacion === 'verificacion_interna' || tipo.tipoConfirmacion === 'calibre_patron_fijo'); }
+  function val(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
+
+  initAuth({
+    roles: ['admin', 'director', 'proyecto'],
+    onReady: function(user, ud) {
+      yo = { email: user.email, nombre: (ud && (ud.nombre || ud.nombreCorto)) || user.email, rol: (ud && ud.rol) || '' };
+      if (!equipoId) { document.getElementById('content').innerHTML = '<div class="aviso rojo">Falta el equipo (?equipo=CODIGO).</div>'; return; }
+      cargar();
+    }
+  });
+
+  function cargar() {
+    Promise.all([
+      db.collection('equipos').doc(equipoId).get(),
+      db.collection('equipos').get(),
+      db.collection('config').doc('equipos').get().catch(function(){ return null; }),
+      db.collection('config').doc('empresa').get().catch(function(){ return null; }),
+      db.collection('usuarios').get(),
+      db.collection('equipos').doc(equipoId).collection('calibraciones').get()
+    ]).then(function(res) {
+      if (!res[0].exists) throw new Error('No existe el equipo ' + equipoId);
+      equipo = Object.assign({ id: res[0].id }, res[0].data());
+      todosEquipos = res[1].docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); });
+      cfgEquipos = res[2] && res[2].exists ? res[2].data() : {};
+      empresa = res[3] && res[3].exists ? res[3].data() : {};
+      usuarios = res[4].docs.map(function(d){ return Object.assign({ email: d.id }, d.data()); }).filter(function(u){ return u.activo !== false; });
+      registros = res[5].docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); })
+        .sort(function(a, b){ return (isoDeDMY(b.fecha) || b.fechaRegistro || '') < (isoDeDMY(a.fecha) || a.fechaRegistro || '') ? -1 : 1; });
+      return equipo.tipoId ? db.collection('tiposEquipo').doc(equipo.tipoId).get() : null;
+    }).then(function(t) {
+      tipo = t && t.exists ? Object.assign({ id: t.id }, t.data()) : null;
+      document.getElementById('hdrTitulo').textContent = equipoId + ' · ' + (tipo ? tipo.label : 'Confirmación');
+      pintar();
+    }).catch(function(e) {
+      document.getElementById('content').innerHTML = '<div class="aviso rojo">Error: ' + escHtml(e.message) + '</div>';
+    });
+  }
+
+  // ── Pantalla ───────────────────────────────────────────────────────────
+  function cabeceraHtml() {
+    var c = equipo.calibracion || {};
+    return '<div class="card"><div class="eq-id">' + escHtml(equipoId) + '</div>' +
+      '<div>' + escHtml([tipo ? tipo.label : equipo.tipo, equipo.marca, equipo.modelo].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="muted">Nº serie ' + escHtml(equipo.nSerie || '—') + ' · ' + escHtml(equipo.sede || '') +
+      ' · última ' + escHtml(c.fechaUltima || '—') + ' · próxima ' + escHtml(c.fechaProxima || '—') + '</div></div>';
+  }
+
+  function registrosHtml() {
+    if (!registros.length) return '';
+    return '<div class="card"><h3>Registros anteriores</h3>' + registros.map(function(r) {
+      var nuevo = !!r.resultados;
+      return '<div class="reg"><span><b>' + escHtml(r.fechaRegistro ? dmy(r.fechaRegistro) : (r.fecha || '')) + '</b> · ' +
+        escHtml([r.laboratorio, r.certificado ? 'cert. ' + r.certificado : ''].filter(Boolean).join(' ') || (nuevo ? Equipos.CAMINOS[r.camino] : '')) +
+        (r.dictamen ? ' · <b>' + escHtml(r.dictamen.replace('_', ' ')) + '</b>' : '') + '</span>' +
+        (nuevo ? '<button class="btn mini" onclick="pdfRegistro(\'' + escHtml(r.id) + '\')">PDF</button>' : '<span class="muted">sin FSG en la app</span>') + '</div>';
+    }).join('') + '</div>';
+  }
+
+  function avisosTipoHtml() {
+    if (!tipo) return '<div class="aviso rojo">El equipo no tiene tipo asignado: asígnalo en su ficha antes de registrar.</div>';
+    var out = '';
+    if (tipo.estado !== 'vigente') out += '<div class="aviso">El procedimiento del tipo ' + escHtml(tipo.id) + ' está «' +
+      escHtml(Equipos.ESTADOS[tipo.estado || 'borrador'] || tipo.estado) + '», no aprobado. El registro dejará constancia de ello. ' +
+      '<a href="admin-tipos-equipo.html">Ver tipo</a></div>';
+    if (!Equipos.comprobaciones(tipo, cfgEquipos).length) out += '<div class="aviso rojo">El tipo ' + escHtml(tipo.id) +
+      ' no tiene criterio de aceptación (usos en inspección o criterio sin norma). Sin criterio no se puede dar un dictamen. ' +
+      '<a href="admin-tipos-equipo.html">Definirlo</a></div>';
+    return out;
+  }
+
+  function patronesOpts() {
+    var tipos = (tipo && tipo.patrones) || [];
+    var fecha = val('f_fechaCal') || hoy();   // vigencia del patrón el día en que se verifica
+    var lista = todosEquipos.filter(function(e) { return e.activo !== false && e.id !== equipoId && tipos.indexOf(e.tipoId) !== -1; });
+    if (!lista.length) return '<option value="">— Ningún equipo de tipo ' + escHtml(tipos.join(', ') || '(sin patrones en el tipo)') + ' —</option>';
+    return '<option value=""></option>' + lista.map(function(e) {
+      var prox = isoDeDMY((e.calibracion || {}).fechaProxima);
+      var vigente = prox && prox >= fecha;
+      return '<option value="' + escHtml(e.id) + '"' + (vigente ? '' : ' data-caducado="1"') + '>' + escHtml(e.id + ' · ' + (e.marca || '') + ' ' + (e.modelo || '')) +
+        (vigente ? ' (vigente hasta ' + dmy(prox) + ')' : ' — SIN CALIBRACIÓN VIGENTE') + '</option>';
+    }).join('');
+  }
+
+  function medidasHtml() {
+    var ps = (tipo && tipo.puntos) || [], n = Math.max(1, Equipos.num(tipo && tipo.repeticiones) || 3);
+    if (!ps.length) return '<div class="aviso rojo">El tipo no tiene medidas de verificación definidas.</div>';
+    lecturas = ps.map(function(p, i) { return lecturas[i] || []; });
+    var cab = '<tr><th>Medida</th><th>Nominal</th>' + Array.apply(null, Array(n)).map(function(_, k){ return '<th>' + (k + 1) + '</th>'; }).join('') + '<th>Media</th><th>Corrección</th></tr>';
+    return '<table class="med">' + cab + ps.map(function(p, i) {
+      return '<tr><td>' + escHtml(p.etiqueta || '') + '</td><td>' + escHtml(Equipos.fmt(p.nominal) + ' ' + (p.unidad || '')) + '</td>' +
+        Array.apply(null, Array(n)).map(function(_, k) {
+          return '<td><input inputmode="decimal" value="' + escHtml(lecturas[i][k] == null ? '' : lecturas[i][k]) + '" oninput="setLectura(' + i + ',' + k + ',this.value)"></td>';
+        }).join('') + '<td id="med_' + i + '"></td><td id="cor_' + i + '"></td></tr>';
+    }).join('') + '</table>';
+  }
+
+  function compsHtml() {
+    var cs = Equipos.comprobaciones(tipo, cfgEquipos);
+    if (!cs.length) return '';
+    return cs.map(function(c) {
+      var v = valoresComp[c.id] || {};
+      var entradas = esVerif()
+        ? '<div class="muted" id="cv_' + c.id + '"></div>'
+        : '<div class="g2"><div class="form-row"><label>Corrección máxima C (' + escHtml(c.unidad) + ')</label><input inputmode="decimal" value="' + escHtml(v.c == null ? '' : v.c) + '" oninput="setComp(\'' + c.id + '\',\'c\',this.value)"></div>' +
+          '<div class="form-row"><label>Incertidumbre máxima U (' + escHtml(c.unidad) + ')</label><input inputmode="decimal" value="' + escHtml(v.u == null ? '' : v.u) + '" oninput="setComp(\'' + c.id + '\',\'u\',this.value)"></div></div>';
+      return '<div class="comp"><div class="t">' + escHtml(c.texto) + '</div><div class="e">' + escHtml(c.explicacion) + '</div>' + entradas +
+        '<div id="res_' + c.id + '"></div></div>';
+    }).join('');
+  }
+
+  function normasHtml() {
+    var ns = Equipos.normas(tipo), pend = Equipos.cotejoPendiente(tipo, val('f_fecha') || hoy(), cfgEquipos);
+    if (!ns.length) return '<div class="muted">El criterio no cita normas.</div>';
+    return ns.map(function(n) {
+      var r = (tipo.normasCotejo || {})[n];
+      return '<div class="muted" style="color:' + (pend.indexOf(n) !== -1 ? 'var(--orange)' : 'var(--muted)') + '">• <b>' + escHtml(n) + '</b> — ' +
+        (r && r.fecha ? 'cotejada el ' + dmy(r.fecha) + ' por ' + escHtml(r.porNombre || r.por || '') : 'nunca cotejada') + '</div>';
+    }).join('') + (pend.length ? '<label class="check"><input type="checkbox" id="f_normasOk"> Confirmo que las normas sin cotejar reciente siguen vigentes y que los apartados citados no han cambiado.</label>' : '');
+  }
+
+  function aprobadoresOpts() {
+    var ap = usuarios.filter(function(u) { return u.rol === 'director' || u.rol === 'admin'; });
+    var def = (ap.find(function(u){ return u.rol === 'director'; }) || ap[0] || {}).email;
+    return ap.map(function(u) { return '<option value="' + escHtml(u.email) + '"' + (u.email === def ? ' selected' : '') + '>' + escHtml(u.nombre || u.email) + '</option>'; }).join('');
+  }
+
+  function pintar() {
+    var c = equipo.calibracion || {};
+    var verif = esVerif();
+    var html = cabeceraHtml() + registrosHtml() + avisosTipoHtml();
+    if (tipo) {
+      html += '<div class="card"><h3>Nueva ' + (verif ? 'verificación interna' : 'calibración de laboratorio') + '</h3>' +
+        '<div class="g2"><div class="form-row"><label>Fecha de registro</label><input type="date" id="f_fecha" value="' + hoy() + '" onchange="recalcular()"></div>' +
+        '<div class="form-row"><label>Fecha de ' + (verif ? 'verificación' : 'calibración') + '</label><input type="date" id="f_fechaCal" value="' + hoy() + '" onchange="fechaCambiada()"></div></div>' +
+        (verif
+          ? '<div class="form-row"><label>Patrón utilizado</label><select id="f_patron" onchange="recalcular()">' + patronesOpts() + '</select></div>'
+          : '<div class="g2"><div class="form-row"><label>Laboratorio</label><input id="f_lab" value="' + escHtml(c.laboratorio || '') + '"></div>' +
+            '<div class="form-row"><label>Nº de certificado</label><input id="f_cert" oninput="recalcular()"></div></div>') +
+        '<div class="g2"><div class="form-row"><label>Intervalo de medida del equipo</label><input id="f_intMed" placeholder="p. ej. 0 – 10 000 N"></div>' +
+        '<div class="form-row"><label>Intervalo ' + (verif ? 'verificado' : 'de calibración') + '</label><input id="f_intCal" placeholder="p. ej. 900 – 9 800 N"></div></div>' +
+        (verif
+          ? '<div class="form-sec">Medidas</div>' + medidasHtml() +
+            '<div class="g2" style="margin-top:10px"><div class="form-row"><label>Incertidumbre U de la verificación</label><input id="f_uVerif" inputmode="decimal" oninput="recalcular()"></div>' +
+            '<div class="form-row"><label>Unidad de U</label><input id="f_uUnidad" value="' + escHtml(((tipo.puntos || [])[0] || {}).unidad || tipo.unidad || '') + '" oninput="recalcular()"></div></div>' +
+            '<div class="muted">U no puede ser 0: como mínimo incluye la incertidumbre del patrón y la resolución. El método de cálculo está pendiente de fijar con dirección técnica.</div>'
+          : '') +
+        '<div class="form-sec">Criterio de aceptación (del tipo ' + escHtml(tipo.id) + (tipo.version ? ', v' + tipo.version : '') + ')</div>' + compsHtml() +
+        '<div id="dictamen"></div>' +
+        '<div class="form-sec">Normas del criterio</div>' + normasHtml() +
+        '<div class="form-sec">Conclusión</div>' +
+        '<div class="form-row"><textarea id="f_conclusion" placeholder="Se rellena sola según el dictamen; puedes completarla."></textarea></div>' +
+        '<div class="form-sec">Instrucciones de operación y conservación</div>' +
+        '<div class="g2">' + ['almacenaje:Condiciones de almacenaje', 'mantenimiento:Mantenimiento requerido', 'historico:Histórico de fallas y reparaciones',
+          'ajustes:Ajustes', 'fallas:Fallas', 'reparaciones:Reparaciones'].map(function(s) {
+            var p = s.split(':'); return '<div class="form-row"><label>' + p[1] + '</label><input id="f_ins_' + p[0] + '" value="NA"></div>'; }).join('') + '</div>' +
+        '<div class="form-row"><label>Otros</label><input id="f_ins_otros"></div>' +
+        '<div class="g2"><div class="form-row"><label>Estado de operación</label><select id="f_estadoOp">' +
+          FsgPDF.ESTADOS_OP.map(function(e){ return '<option value="' + e[0] + '">' + e[1] + '</option>'; }).join('') + '</select></div>' +
+        '<div class="form-row"><label>Otro (casilla del formato)</label><input id="f_otro"></div></div>' +
+        '<div class="g2"><div class="form-row"><label>Realizó</label><input id="f_realizo" value="' + escHtml(yo.nombre) + '"></div>' +
+        '<div class="form-row"><label>Aprobó</label><select id="f_aprobo">' + aprobadoresOpts() + '</select></div></div>' +
+        '<div class="muted" id="proxima"></div>' +
+        '</div>';
+      document.getElementById('barra').style.display = 'flex';
+    }
+    document.getElementById('content').innerHTML = html;
+    if (tipo) recalcular();
+  }
+
+  // Al cambiar la fecha de verificación cambia qué patrones estaban vigentes.
+  window.fechaCambiada = function() {
+    var sel = document.getElementById('f_patron');
+    if (sel) { var v = sel.value; sel.innerHTML = patronesOpts(); sel.value = v; }
+    recalcular();
+  };
+  window.setLectura = function(i, k, v) { lecturas[i][k] = v; recalcular(); };
+  window.setComp = function(id, k, v) { valoresComp[id] = valoresComp[id] || {}; valoresComp[id][k] = v; recalcular(); };
+
+  // ── Cálculo (todo con Equipos.*, aquí solo se pinta) ───────────────────
+  function calcular() {
+    var verif = esVerif(), cs = Equipos.comprobaciones(tipo, cfgEquipos);
+    var puntosM = verif ? Equipos.puntosMedidos(((tipo.puntos) || []).map(function(p, i) { return Object.assign({}, p, { lecturas: lecturas[i] || [] }); })) : [];
+    var uV = Equipos.num(val('f_uVerif')), uUd = val('f_uUnidad');
+    var resultados = cs.map(function(c) {
+      var cc, uu;
+      if (verif) {
+        cc = Equipos.correccionMaxima(puntosM, c.unidad);
+        uu = (!uUd || !c.unidad || uUd === c.unidad) ? uV : null;
+      } else {
+        var v = valoresComp[c.id] || {}; cc = Equipos.num(v.c); uu = Equipos.num(v.u);
+      }
+      return { id: c.id, texto: c.texto, explicacion: c.explicacion, limite: c.limite, unidad: c.unidad, objetivo: c.objetivo == null ? null : c.objetivo,
+               estricto: c.estricto, c: cc, u: uu, pasa: Equipos.pasa(c, cc, uu, tipo.reglaDecision) };
+    });
+    return { puntosM: puntosM, resultados: resultados, dictamen: Equipos.dictamen(resultados) };
+  }
+
+  window.recalcular = function() {
+    if (!tipo) return;
+    var k = calcular();
+    k.puntosM.forEach(function(p, i) {
+      var m = document.getElementById('med_' + i), c = document.getElementById('cor_' + i);
+      if (m) m.textContent = p.media == null ? '' : Equipos.fmt(p.media);
+      if (c) c.textContent = p.correccion == null ? '' : Equipos.fmt(p.correccion);
+    });
+    k.resultados.forEach(function(r) {
+      var cv = document.getElementById('cv_' + r.id);
+      if (cv) cv.textContent = 'C máx. de las medidas = ' + (r.c == null ? '—' : Equipos.fmt(r.c) + ' ' + r.unidad) + ' · U = ' + (r.u == null ? '— (o unidad distinta)' : Equipos.fmt(r.u) + ' ' + r.unidad);
+      var el = document.getElementById('res_' + r.id);
+      if (el) el.innerHTML = r.pasa == null ? '<span class="res pd">Faltan datos</span>'
+        : '<span class="res ' + (r.pasa ? 'ok' : 'no') + '">' + (tipo.reglaDecision === 'limites_separados' ? '' : '|C| + U = ' + Equipos.fmt(Math.abs(r.c) + r.u) + ' ' + r.unidad + ' → ') + (r.pasa ? 'FAVORABLE' : 'NO FAVORABLE') + '</span>';
+    });
+    var d = document.getElementById('dictamen');
+    if (d) d.innerHTML = k.dictamen ? '<div class="dict res ' + (k.dictamen === 'FAVORABLE' ? 'ok' : 'no') + '" style="display:block">' + k.dictamen.replace('_', ' ') + '</div>' : '';
+    var meses = Equipos.num(tipo.periodicidadMeses) || Equipos.num((equipo.calibracion || {}).periodoMeses);
+    var prox = Equipos.sumaMeses(val('f_fechaCal'), meses);
+    var px = document.getElementById('proxima');
+    if (px) px.textContent = prox ? 'Próxima ' + (esVerif() ? 'verificación' : 'calibración') + ': ' + dmy(prox) + ' (cada ' + meses + ' meses).' : 'Sin periodicidad definida en el tipo ni en el equipo: la próxima fecha quedará vacía.';
+  }
+
+  // ── Registro a guardar / imprimir ──────────────────────────────────────
+  function registro() {
+    var k = calcular(), verif = esVerif();
+    var meses = Equipos.num(tipo.periodicidadMeses) || Equipos.num((equipo.calibracion || {}).periodoMeses);
+    var fechaCal = val('f_fechaCal'), prox = Equipos.sumaMeses(fechaCal, meses);
+    var concl = val('f_conclusion') || (k.dictamen === 'FAVORABLE'
+      ? 'El equipo cumple el criterio de aceptación del procedimiento del tipo ' + tipo.id + (tipo.version ? ' (v' + tipo.version + ')' : '') +
+        ', derivado de su uso en inspección' + (Equipos.normas(tipo).length ? ' (' + Equipos.normas(tipo).join('; ') + ')' : '') + '.'
+      : k.dictamen === 'NO_FAVORABLE' ? 'El equipo NO cumple el criterio de aceptación: retirar de uso hasta nueva calibración, ajuste o sustitución.' : '');
+    var patron = verif ? val('f_patron') : '';
+    var pEq = patron ? todosEquipos.find(function(e){ return e.id === patron; }) : null;
+    var aprobo = val('f_aprobo'), apU = usuarios.find(function(u){ return u.email === aprobo; }) || {};
+    return {
+      formato: (cfgEquipos.formatoConfirmacion || FsgPDF.DEF_FORMATO).codigo,
+      camino: tipo.tipoConfirmacion,
+      fechaRegistro: val('f_fecha'),
+      fecha: dmy(fechaCal),                       // DD/MM/AAAA, como los registros anteriores
+      laboratorio: verif ? 'Verificación interna' : val('f_lab'),
+      certificado: verif ? '' : val('f_cert'),
+      fechaProximaCalculada: dmy(prox),
+      identificacion: { descripcion: (tipo.label || equipo.tipo || '').toUpperCase(), marca: equipo.marca || '', modelo: equipo.modelo || '',
+                        nSerie: equipo.nSerie || '', codigo: equipoId, ubicacion: equipo.sede || '' },
+      intervaloMedida: val('f_intMed'), intervaloCalibrado: val('f_intCal'),
+      patron: pEq ? { codigo: pEq.id, fechaProxima: (pEq.calibracion || {}).fechaProxima || '', certificado: (pEq.calibracion || {}).certificado || '' } : null,
+      puntos: verif ? k.puntosM : null,
+      incertidumbre: verif ? { valor: Equipos.num(val('f_uVerif')), unidad: val('f_uUnidad') } : null,
+      reglaDecision: tipo.reglaDecision || 'suma_combinada',
+      resultados: k.resultados,
+      dictamen: k.dictamen,
+      correccionMedida: k.resultados.length ? Math.max.apply(null, k.resultados.map(function(r){ return r.c == null ? 0 : Math.abs(r.c); })) : null,
+      incertidumbreMedida: k.resultados.length ? Math.max.apply(null, k.resultados.map(function(r){ return r.u == null ? 0 : r.u; })) : null,
+      conclusion: concl,
+      normas: Equipos.normas(tipo).map(function(n){ return { norma: n, cotejo: (tipo.normasCotejo || {})[n] || null }; }),
+      normasConfirmadas: !!(document.getElementById('f_normasOk') && document.getElementById('f_normasOk').checked),
+      instrucciones: { almacenaje: val('f_ins_almacenaje'), mantenimiento: val('f_ins_mantenimiento'), historico: val('f_ins_historico'),
+                       ajustes: val('f_ins_ajustes'), fallas: val('f_ins_fallas'), reparaciones: val('f_ins_reparaciones'), otros: val('f_ins_otros') },
+      estadoOperacion: val('f_estadoOp'),
+      otro: val('f_otro') || (verif ? 'Verificación ' + dmy(fechaCal) : (val('f_cert') ? 'Certificado ' + val('f_cert') : '')),
+      realizo: val('f_realizo'), aprobo: apU.nombre || aprobo, aproboEmail: aprobo,
+      tipoId: tipo.id, tipoVersion: tipo.version || null, tipoEstado: tipo.estado || 'borrador', tipoSnapshot: tipo,
+      nota: null
+    };
+  }
+
+  function pdfDe(r) {
+    return FsgPDF.generar(window.jspdf.jsPDF, r, { formato: cfgEquipos.formatoConfirmacion, empresa: empresa.nombre || '', logoB64: window.ARP_LOGO_B64 });
+  }
+  window.verPDF = function() { window.open(pdfDe(registro()).output('bloburl'), '_blank'); };
+  window.pdfRegistro = function(id) {
+    var r = registros.find(function(x){ return x.id === id; });
+    if (r) pdfDe(r).save((r.formato || 'FSG') + '_' + equipoId + '_' + (r.fechaRegistro || '') + '.pdf');
+  };
+
+  window.guardar = function() {
+    var r = registro(), verif = esVerif();
+    if (!r.fechaRegistro || !r.fecha) { alert('Faltan las fechas.'); return; }
+    if (!verif && (!r.laboratorio || !r.certificado)) { alert('Indica el laboratorio y el nº de certificado.'); return; }
+    if (verif && !r.patron) { alert('Indica el patrón utilizado.'); return; }
+    if (verif) {
+      var prox = isoDeDMY(r.patron.fechaProxima);
+      if (!prox || prox < val('f_fechaCal')) { alert('El patrón ' + r.patron.codigo + ' no tenía calibración vigente en la fecha de verificación: la verificación no sería trazable.'); return; }
+      if (!r.incertidumbre.valor) { alert('La incertidumbre U no puede quedar vacía ni ser 0.'); return; }
+    }
+    if (!r.dictamen) { alert('Faltan datos para el dictamen (o el tipo no tiene criterio).'); return; }
+    if (Equipos.cotejoPendiente(tipo, r.fechaRegistro, cfgEquipos).length && !r.normasConfirmadas) { alert('Confirma que las normas del criterio siguen vigentes (o cotéjalas en el tipo de equipo).'); return; }
+    if (r.dictamen === 'NO_FAVORABLE' && r.estadoOperacion === 'en_operacion' && !confirm('El dictamen es NO FAVORABLE y el estado está «En operación». ¿Seguro?')) return;
+    if (tipo.estado !== 'vigente' && !confirm('El procedimiento del tipo ' + tipo.id + ' no está aprobado. ¿Registrar igualmente?')) return;
+    if (!confirm('¿Guardar el registro de ' + equipoId + ' (' + r.dictamen.replace('_', ' ') + ')? No se podrá modificar después.')) return;
+
+    var ref = db.collection('equipos').doc(equipoId);
+    var calId = r.certificado || ref.collection('calibraciones').doc().id;
+    var btn = document.getElementById('btnGuardar'); btn.disabled = true; btn.textContent = 'Guardando...';
+    ref.collection('calibraciones').doc(calId).get().then(function(s) {
+      if (s.exists) throw new Error('Ya hay un registro con el certificado ' + calId + ' para este equipo.');
+      var batch = db.batch();
+      batch.set(ref.collection('calibraciones').doc(calId), Object.assign({}, r, {
+        registradoPor: yo.email, creadoEn: firebase.firestore.FieldValue.serverTimestamp() }));
+      // Resumen en el propio equipo (lo que leen el listado, el calendario y las inspecciones).
+      var cal = { fechaUltima: r.fecha, laboratorio: r.laboratorio, certificado: r.certificado };
+      if (r.fechaProximaCalculada) cal.fechaProxima = r.fechaProximaCalculada;
+      batch.set(ref, { calibracion: cal }, { merge: true });
+      return batch.commit();
+    }).then(function() {
+      if (confirm('Registro guardado. ¿Descargar el PDF?')) pdfDe(r).save(r.formato + '_' + equipoId + '_' + r.fechaRegistro + '.pdf');
+      location.reload();
+    }).catch(function(e) { alert('Error: ' + e.message); })
+      .finally(function() { btn.disabled = false; btn.textContent = 'Guardar registro'; });
+  };
+</script>
+</body>
+</html>
