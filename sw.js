@@ -1,5 +1,5 @@
 // ── ARP Inspecciones Service Worker v2026-08-04c ──
-const CACHE_NAME = 'arp-v6.77';
+const CACHE_NAME = 'arp-v6.78';
 
 const PRECACHE = [
   '/arp-inspecciones/',
@@ -14,6 +14,7 @@ const PRECACHE = [
   '/arp-inspecciones/admin-equipos.html',
   '/arp-inspecciones/admin-tipos-equipo.html',
   '/arp-inspecciones/confirmacion-equipo.html',
+  '/arp-inspecciones/admin-normas.html',
   '/arp-inspecciones/admin-instalaciones.html',
   '/arp-inspecciones/admin-clientes.html',
   '/arp-inspecciones/admin-config.html',
@@ -35,6 +36,7 @@ const PRECACHE = [
   '/arp-inspecciones/formacion-comun.js',
   '/arp-inspecciones/equipos-comun.js',
   '/arp-inspecciones/fsg-pdf.js',
+  '/arp-inspecciones/normas-comun.js',
   '/arp-inspecciones/admin-tarifas.html',
   '/arp-inspecciones/assets/logo-arp.jpg',
   '/arp-inspecciones/utils.js',

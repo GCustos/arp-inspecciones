@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="theme-color" content="#C8993A">
+  <title>Normas y alcances - ARP</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .btn-nuevo{background:var(--gold);border:none;color:white;font-size:20px;width:32px;height:32px;border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0}
+    .content{padding:12px 16px;max-width:760px;margin:0 auto;padding-bottom:80px}
+    .tabs{display:flex;gap:6px;margin-bottom:10px}
+    .tab{flex:1;padding:9px;border:1.5px solid var(--border);background:white;border-radius:8px;font-family:inherit;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer}
+    .tab.on{border-color:var(--gold);color:var(--dark);background:#FFF8E9}
+    .filtros{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+    .filtros input[type=search]{flex:1;min-width:180px;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px}
+    .chip{font-size:11px;font-weight:600;padding:5px 10px;border-radius:14px;border:1px solid var(--border);background:white;color:var(--muted);cursor:pointer;font-family:inherit}
+    .chip.on{background:var(--dark);color:white;border-color:var(--dark)}
+    .chk{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px}
+    .card{background:white;border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:6px;cursor:pointer;transition:all 0.15s}
+    .card:hover{border-color:var(--gold)}
+    .card.anulada{opacity:.6}
+    .row1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .ref{font-size:13px;font-weight:700;color:var(--dark);font-family:monospace}
+    .tit{font-size:12px;color:var(--text);margin-top:2px}
+    .badge{font-size:9px;font-weight:700;padding:2px 7px;border-radius:6px;text-transform:uppercase;flex-shrink:0;background:var(--surf);color:var(--muted)}
+    .badge.anulada{background:#FDECEA;color:var(--red)}
+    .aviso-lista{font-size:10px;color:var(--orange);margin-top:3px}
+    .ok-lista{font-size:10px;color:var(--green);margin-top:3px}
+    .empty-state{text-align:center;color:var(--muted);font-size:13px;padding:32px 16px}
+    .resumen{font-size:11px;color:var(--muted);margin-bottom:8px}
+    /* MODAL */
+    .overlay{position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:200;display:none}
+    .overlay.open{display:block}
+    .modal{position:fixed;bottom:0;left:0;right:0;background:white;border-radius:16px 16px 0 0;max-height:92vh;overflow-y:auto;z-index:201;padding:20px 16px 40px;display:none;max-width:760px;margin:0 auto}
+    .modal.open{display:block}
+    .modal-handle{width:36px;height:4px;background:var(--border);border-radius:2px;margin:0 auto 16px}
+    .modal-title{font-size:16px;font-weight:700;color:var(--dark);margin-bottom:16px}
+    .form-sec{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:16px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--border)}
+    .form-row{margin-bottom:12px}
+    .form-row label{display:block;font-size:11px;font-weight:600;color:var(--muted);margin-bottom:3px}
+    .form-row input,.form-row select,.form-row textarea{width:100%;padding:10px 12px;border:1.5px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px;color:var(--text);background:white;box-sizing:border-box}
+    .form-row input:focus,.form-row select:focus,.form-row textarea:focus{border-color:var(--gold);outline:none}
+    .form-row textarea{resize:vertical;min-height:56px}
+    .form-row input[readonly]{background:var(--surf);color:var(--muted)}
+    .form-2col{display:grid;grid-template-columns:2fr 1fr;gap:10px}
+    .form-note{font-size:11px;color:var(--muted);margin-top:4px}
+    .form-warn{font-size:11px;color:var(--orange);margin-top:4px}
+    .checks{display:flex;flex-wrap:wrap;gap:6px}
+    .checks label{display:flex;align-items:center;gap:4px;font-size:12px;border:1px solid var(--border);border-radius:6px;padding:5px 8px;cursor:pointer;color:var(--text);font-weight:500;margin:0}
+    .cotejo{display:flex;align-items:center;gap:8px;font-size:12px;padding:8px 10px;border-radius:8px;background:var(--surf)}
+    .cotejo span{flex:1}
+    .btn-mini{background:white;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:12px;cursor:pointer;font-family:inherit}
+    .uso{font-size:12px;padding:4px 0;border-bottom:1px solid var(--border)}
+    .hist{font-size:11px;color:var(--text);padding:6px 0;border-bottom:1px solid var(--border)}
+    .hist small{color:var(--muted)}
+    .toggle-row{display:flex;align-items:center;gap:10px;padding:10px 0}
+    .toggle-row label{font-size:13px;color:var(--text);flex:1}
+    .toggle{width:40px;height:22px;background:var(--border);border-radius:11px;position:relative;cursor:pointer;transition:background 0.2s;flex-shrink:0;border:none}
+    .toggle.on{background:var(--green)}
+    .toggle::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;background:white;border-radius:50%;transition:left 0.2s}
+    .toggle.on::after{left:21px}
+    .modal-btns{display:flex;gap:10px;margin-top:20px}
+    .btn-guardar{flex:1;padding:13px;background:var(--gold);color:white;border:none;border-radius:10px;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer}
+    .btn-cancelar{padding:13px 18px;background:white;color:var(--muted);border:1.5px solid var(--border);border-radius:10px;font-family:inherit;font-size:14px;cursor:pointer}
+  </style>
+</head>
+<body>
+
+<div class="app-header">
+  <button class="btn-back" onclick="history.length > 1 ? history.back() : location.href='admin.html'">&#8592;</button>
+  <div class="hdr-mark" onclick="location.href='index.html'" style="cursor:pointer" title="Inicio">ARP</div>
+  <div class="hdr-title">Normas y alcances</div>
+  <button class="btn-nuevo" id="btnNuevo" onclick="nuevo()" style="display:none" title="Nueva">+</button>
+</div>
+
+<div class="content" id="content"><div class="spinner"></div></div>
+
+<div class="overlay" id="overlay" onclick="cerrarModal()"></div>
+<div class="modal" id="modal">
+  <div class="modal-handle"></div>
+  <div class="modal-title" id="modalTitulo"></div>
+  <div id="modalBody"></div>
+  <div class="modal-btns">
+    <button class="btn-cancelar" onclick="cerrarModal()">Cancelar</button>
+    <button class="btn-guardar" id="btnGuardar" onclick="guardar()">Guardar</button>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+<script src="utils.js"></script>
+<script src="normas-comun.js?v=1"></script>
+<script>
+  if (!firebase.apps.length) {
+    firebase.initializeApp({
+      apiKey:"AIzaSyDncKj2_RBJWgzzjOn2079x47pf_ycGFlc",
+      authDomain:"arp-inspecciones.firebaseapp.com",
+      projectId:"arp-inspecciones",
+      storageBucket:"arp-inspecciones.firebasestorage.app",
+      messagingSenderId:"35880168451",
+      appId:"1:35880168451:web:090e3c250b4416ed0b3236"
+    });
+  }
+  var auth = firebase.auth();
+  var db = firebase.firestore();
+
+  // Catálogo único de normas (documentos externos) y de alcances. El resto de la app elige de
+  // aquí (Normas.opcionesHtml) en vez de teclear la norma. Lógica en normas-comun.js.
+  var normas = [], alcances = [], tipos = [], cfgEquipos = {};
+  var pestana = 'normas', filtroAlc = '', textoBusca = '', verAnuladas = false;
+  var editando = null, modo = null;   // modo: 'norma' | 'alcance'
+  var cotejarHoy = false;
+  var miEmail = '', miNombre = '';
+
+  function hoy() { return hoyLocalISO(); }
+  function dmy(iso) { return iso ? iso.split('-').reverse().join('/') : ''; }
+  function val(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
+
+  initAuth({
+    roles: ['admin', 'director', 'proyecto'],
+    onReady: function(user, ud) {
+      miEmail = user.email; miNombre = (ud && (ud.nombre || ud.nombreCorto)) || user.email;
+      document.getElementById('btnNuevo').style.display = 'flex';
+      var q = new URLSearchParams(location.search);
+      if (q.get('alcance')) filtroAlc = q.get('alcance');
+      cargar().then(function() { if (q.get('norma')) abrirNorma(q.get('norma')); });
+    }
+  });
+
+  function cargar() {
+    return Promise.all([
+      db.collection('normas').get(),
+      db.collection('alcances').get(),
+      db.collection('tiposEquipo').get().catch(function() { return { docs: [] }; }),
+      db.collection('config').doc('equipos').get().catch(function() { return null; })
+    ]).then(function(r) {
+      normas = r[0].docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); });
+      alcances = r[1].docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); })
+        .sort(function(a, b) { return (a.orden || 99) - (b.orden || 99) || (a.codigo < b.codigo ? -1 : 1); });
+      tipos = r[2].docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); });
+      cfgEquipos = r[3] && r[3].exists ? r[3].data() : {};
+      pintar();
+    }).catch(function(e) {
+      document.getElementById('content').innerHTML = '<div class="empty-state">Error: ' + escHtml(e.message) + '</div>';
+    });
+  }
+
+  // Dónde se usa una norma (de momento, tipos de equipo; ofertas e informes vendrán después).
+  function usosDe(id) {
+    var u = [];
+    tipos.forEach(function(t) {
+      (t.usos || []).forEach(function(x) { if (x.normaId === id) u.push({ tipo: t.id, texto: (x.alcance ? x.alcance + ' · ' : '') + (x.descripcion || '') + (x.apartado ? ' (' + x.apartado + ')' : '') }); });
+    });
+    return u;
+  }
+
+  window.setPestana = function(p) { pestana = p; pintar(); };
+  window.setAlc = function(a) { filtroAlc = filtroAlc === a ? '' : a; pintar(); };
+  window.setBusca = function(v) { textoBusca = v; pintarLista(); };
+  window.setAnuladas = function(v) { verAnuladas = v; pintarLista(); };
+
+  function pintar() {
+    var h = '<div class="tabs"><button class="tab' + (pestana === 'normas' ? ' on' : '') + '" onclick="setPestana(\'normas\')">Normas (' + normas.length + ')</button>' +
+      '<button class="tab' + (pestana === 'alcances' ? ' on' : '') + '" onclick="setPestana(\'alcances\')">Alcances (' + alcances.length + ')</button></div>';
+    if (pestana === 'normas') {
+      h += '<div class="filtros"><input type="search" id="busca" placeholder="Buscar: 15567, escalada, hinchables…" value="' + escHtml(textoBusca) + '" oninput="setBusca(this.value)">' +
+        '<label class="chk"><input type="checkbox"' + (verAnuladas ? ' checked' : '') + ' onchange="setAnuladas(this.checked)"> Ver anuladas</label></div>' +
+        '<div class="filtros">' + alcances.map(function(a) {
+          return '<button class="chip' + (filtroAlc === a.codigo ? ' on' : '') + '" onclick="setAlc(\'' + escHtml(a.codigo) + '\')" title="' + escHtml(a.nombre || '') + '">' + escHtml(a.codigo) + '</button>';
+        }).join('') + '<button class="chip' + (filtroAlc === '_' ? ' on' : '') + '" onclick="setAlc(\'_\')">Sin alcance</button></div>' +
+        '<div id="lista"></div>';
+    } else {
+      h += '<div class="form-note" style="margin-bottom:10px">Un alcance se escribe una vez y en el resto de la app se elige. Los sinónimos sirven para encontrarlo escribiendo como se diga en la calle («rocódromo» → SAE).</div>' +
+        (alcances.length ? alcances.map(function(a) {
+          var n = normas.filter(function(x) { return (x.alcances || []).indexOf(a.codigo) !== -1 && x.estado !== 'anulada'; }).length;
+          return '<div class="card" onclick="abrirAlcance(\'' + escHtml(a.id) + '\')"><div class="row1"><span class="ref">' + escHtml(a.codigo) + '</span>' +
+            '<span class="tit" style="flex:1;margin:0">' + escHtml(a.nombre || '') + '</span>' +
+            (a.modulo ? '<span class="badge">Módulo de inspección</span>' : '') + '<span class="badge">' + n + ' normas</span></div>' +
+            ((a.sinonimos || []).length ? '<div class="form-note">También: ' + escHtml(a.sinonimos.join(', ')) + '</div>' : '') + '</div>';
+        }).join('') : '<div class="empty-state">No hay alcances. Pulsa + para crear uno.</div>');
+    }
+    document.getElementById('content').innerHTML = h;
+    if (pestana === 'normas') pintarLista();
+  }
+
+  function ordenAlc(n) {
+    var c = (n.alcances || [])[0]; if (!c) return 999;
+    var a = alcances.find(function(x) { return x.codigo === c; });
+    return a ? (a.orden || 99) : 500;
+  }
+
+  function pintarLista() {
+    var el = document.getElementById('lista'); if (!el) return;
+    var mapa = Normas.porId(normas), hoyI = hoy();
+    var vis = Normas.buscar(normas, textoBusca).filter(function(n) {
+      if (!verAnuladas && n.estado === 'anulada') return false;
+      if (filtroAlc === '_') return !(n.alcances || []).length;
+      return !filtroAlc || (n.alcances || []).indexOf(filtroAlc) !== -1;
+    }).sort(function(a, b) {
+      // Por alcance (en su orden), luego por número de norma y la edición más nueva primero.
+      var oa = ordenAlc(a), ob = ordenAlc(b);
+      var ka = Normas.clave(a.codigo), kb = Normas.clave(b.codigo);
+      var na = parseFloat(ka) || 0, nb = parseFloat(kb) || 0;
+      return oa - ob || na - nb || (ka < kb ? -1 : ka > kb ? 1 : String(b.edicion) < String(a.edicion) ? -1 : 1);
+    });
+    var pend = normas.filter(function(n) { return n.estado !== 'anulada' && Normas.cotejoPendiente(n, hoyI, cfgEquipos); }).length;
+    el.innerHTML = '<div class="resumen">' + vis.length + ' de ' + normas.length + ' · ' + pend + ' vigentes sin cotejo al día</div>' +
+      (vis.length ? vis.map(function(n) {
+        var av = Normas.avisos(n, hoyI, cfgEquipos, mapa), u = usosDe(n.id).length;
+        return '<div class="card' + (n.estado === 'anulada' ? ' anulada' : '') + '" onclick="abrirNorma(\'' + escHtml(n.id) + '\')">' +
+          '<div class="row1"><span class="ref">' + escHtml(Normas.ref(n)) + '</span>' +
+          (n.alcances || []).map(function(a) { return '<span class="badge">' + escHtml(a) + '</span>'; }).join('') +
+          (n.estado === 'anulada' ? '<span class="badge anulada">Anulada</span>' : '') +
+          (u ? '<span class="badge">' + u + ' uso' + (u > 1 ? 's' : '') + '</span>' : '') + '</div>' +
+          '<div class="tit">' + escHtml(n.titulo || '') + '</div>' +
+          (av.length ? '<div class="aviso-lista">⚠ ' + escHtml(av.join(' · ')) + '</div>'
+                     : '<div class="ok-lista">✓ Cotejada el ' + escHtml(dmy(n.cotejo.fecha)) + '</div>') + '</div>';
+      }).join('') : '<div class="empty-state">Ninguna norma con ese filtro.</div>');
+  }
+
+  // ── Modal ──
+  function abrir(titulo, html) {
+    document.getElementById('modalTitulo').textContent = titulo;
+    document.getElementById('modalBody').innerHTML = html;
+    document.getElementById('overlay').classList.add('open');
+    document.getElementById('modal').classList.add('open');
+  }
+  window.cerrarModal = function() {
+    document.getElementById('overlay').classList.remove('open');
+    document.getElementById('modal').classList.remove('open');
+    editando = null; modo = null;
+  };
+  window.nuevo = function() { if (pestana === 'alcances') abrirAlcance(null); else abrirNorma(null); };
+  function fila(lbl, id, v, extra) {
+    return '<div class="form-row"><label>' + lbl + '</label><input id="' + id + '" value="' + escHtml(v == null ? '' : v) + '"' + (extra || '') + '></div>';
+  }
+
+  window.abrirNorma = function(id) {
+    var n = id ? normas.find(function(x) { return x.id === id; }) : null;
+    if (id && !n) { alert('No existe la norma ' + id); return; }
+    modo = 'norma'; editando = n; cotejarHoy = false;
+    n = n || { estado: 'vigente', alcances: filtroAlc && filtroAlc !== '_' ? [filtroAlc] : [] };
+    var mapa = Normas.porId(normas);
+    var otras = n.id ? Normas.ediciones(normas, n.codigo).filter(function(x) { return x.id !== n.id; }) : [];
+    var usos = n.id ? usosDe(n.id) : [];
+    var h =
+      '<div class="form-sec">Identificación</div>' +
+      '<div class="form-2col">' + fila('Código', 'f_codigo', n.codigo, (n.id ? ' readonly' : ' placeholder="UNE-EN 12572-1" oninput="comprobarDup()"')) +
+        fila('Edición', 'f_edicion', n.edicion, (n.id ? ' readonly' : ' placeholder="2017 · 2015+A1:2021" oninput="comprobarDup()"')) + '</div>' +
+      '<div id="dupAviso"></div>' +
+      (n.id ? '<div class="form-note" style="margin:-6px 0 10px">Código y edición no se cambian: una edición nueva es otra norma (créala y marca esta como anulada).</div>' : '') +
+      '<div class="form-row"><label>Título</label><textarea id="f_titulo">' + escHtml(n.titulo || '') + '</textarea></div>' +
+      '<div class="form-row"><label>Alcances en los que se aplica</label><div class="checks">' + alcances.map(function(a) {
+        return '<label><input type="checkbox" class="f_alc" value="' + escHtml(a.codigo) + '"' + ((n.alcances || []).indexOf(a.codigo) !== -1 ? ' checked' : '') + '> ' + escHtml(a.codigo) + '</label>';
+      }).join('') + '</div><div class="form-note">Sin alcance = norma general (p. ej. ISO/IEC 17020, Eurocódigos).</div></div>' +
+      fila('Archivo (dónde está el PDF)', 'f_archivo', n.archivo, ' placeholder="Carpeta / nombre del PDF"') +
+      '<div class="form-row"><label>Notas</label><textarea id="f_notas">' + escHtml(n.notas || '') + '</textarea></div>' +
+
+      '<div class="form-sec">Vigencia</div>' +
+      '<div class="form-2col"><div class="form-row"><label>Estado</label><select id="f_estado" onchange="document.getElementById(\'sustRow\').style.display=this.value===\'anulada\'?\'\':\'none\'">' +
+        Object.keys(Normas.ESTADOS).map(function(k) { return '<option value="' + k + '"' + (n.estado === k ? ' selected' : '') + '>' + Normas.ESTADOS[k] + '</option>'; }).join('') +
+      '</select></div><div></div></div>' +
+      '<div class="form-row" id="sustRow"' + (n.estado === 'anulada' ? '' : ' style="display:none"') + '><label>Sustituida por</label><select id="f_sust">' +
+        '<option value="">— Sin indicar —</option>' + normas.filter(function(x) { return x.id !== n.id && x.estado !== 'anulada'; })
+          .sort(function(a, b) { return Normas.clave(a.codigo) === Normas.clave(n.codigo || '') ? -1 : Normas.clave(b.codigo) === Normas.clave(n.codigo || '') ? 1 : 0; })
+          .map(function(x) { return '<option value="' + escHtml(x.id) + '"' + (n.sustituidaPor === x.id ? ' selected' : '') + '>' + escHtml(Normas.ref(x)) + '</option>'; }).join('') +
+      '</select></div>' +
+      (otras.length ? '<div class="form-note">Otras ediciones en el catálogo: ' + otras.map(function(x) {
+        return '<a href="#" onclick="abrirNorma(\'' + escHtml(x.id) + '\');return false">' + escHtml(Normas.ref(x)) + (x.estado === 'anulada' ? ' (anulada)' : '') + '</a>'; }).join(', ') + '</div>' : '') +
+
+      '<div class="form-sec">Cotejo</div>' +
+      '<div class="cotejo"><span id="cotejoTxt">' + (n.cotejo && n.cotejo.fecha ? 'Cotejada el ' + escHtml(dmy(n.cotejo.fecha)) + ' por ' + escHtml(n.cotejo.porNombre || n.cotejo.por || '') : 'Nunca cotejada') + '</span>' +
+        (n.estado === 'anulada' ? '' : '<button class="btn-mini" type="button" onclick="marcarCotejo()">Cotejada hoy</button>') + '</div>' +
+      '<div class="form-note">«Cotejada hoy» = he comprobado (p. ej. en une.org) que esta edición sigue vigente, sin modificaciones ni corrigendos nuevos. Vale para todo lo que cite la norma. Queda en el historial.</div>' +
+
+      (n.id ? '<div class="form-sec">Dónde se usa</div>' + (usos.length ? usos.map(function(u) {
+        return '<div class="uso"><a href="admin-tipos-equipo.html">' + escHtml(u.tipo) + '</a> · ' + escHtml(u.texto) + '</div>'; }).join('')
+        : '<div class="form-note">Ningún tipo de equipo la cita todavía.</div>') : '') +
+
+      '<div class="form-sec">Motivo</div>' +
+      '<div class="form-row"><textarea id="f_motivo" placeholder="Obligatorio si cambias algo: queda en el historial."></textarea></div>' +
+      (n.id ? '<div class="form-sec">Historial</div><div id="historial"><div class="form-note">Cargando…</div></div>' : '');
+    abrir(n.id ? Normas.ref(n) : 'Nueva norma', h);
+    if (n.id) cargarHistorial(n.id);
+  };
+
+  window.comprobarDup = function() {
+    var d = Normas.duplicada(normas, val('f_codigo'), val('f_edicion'));
+    var ed = val('f_codigo') ? Normas.ediciones(normas, val('f_codigo')) : [];
+    document.getElementById('dupAviso').innerHTML = d
+      ? '<div class="form-warn">⚠ Ya existe: <a href="#" onclick="abrirNorma(\'' + escHtml(d.id) + '\');return false">' + escHtml(Normas.ref(d)) + '</a>. Es la misma norma escrita de otra forma.</div>'
+      : ed.length ? '<div class="form-note">Ediciones de esta norma ya en el catálogo: ' + ed.map(function(x) { return escHtml(Normas.ref(x)); }).join(', ') + '</div>' : '';
+  };
+
+  window.marcarCotejo = function() {
+    cotejarHoy = true;
+    document.getElementById('cotejoTxt').textContent = 'Se registrará el cotejo de hoy (' + dmy(hoy()) + ') por ' + miNombre + ' al guardar.';
+  };
+
+  function cargarHistorial(id) {
+    db.collection('normas').doc(id).collection('historial').orderBy('version', 'desc').get().then(function(s) {
+      var el = document.getElementById('historial'); if (!el) return;
+      el.innerHTML = s.empty ? '<div class="form-note">Sin historial.</div>' : s.docs.map(function(d) {
+        var x = d.data();
+        return '<div class="hist"><b>v' + x.version + ' · ' + escHtml(x.accion || '') + '</b> <small>' + escHtml(dmy(x.fecha)) + ' · ' + escHtml(x.porNombre || x.por || '') + '</small>' +
+          (x.cambios && x.cambios.length ? '<br><small>Cambia: ' + escHtml(x.cambios.join(', ')) + '</small>' : '') +
+          (x.motivo ? '<br>' + escHtml(x.motivo) : '') + '</div>';
+      }).join('');
+    }).catch(function(e) { var el = document.getElementById('historial'); if (el) el.innerHTML = '<div class="form-note">No se pudo leer el historial: ' + escHtml(e.message) + '</div>'; });
+  }
+
+  function leerNorma() {
+    return {
+      codigo: val('f_codigo').replace(/\s+/g, ' '), edicion: val('f_edicion'), titulo: val('f_titulo'),
+      alcances: [].slice.call(document.querySelectorAll('.f_alc:checked')).map(function(c) { return c.value; }),
+      estado: val('f_estado') || 'vigente',
+      sustituidaPor: val('f_estado') === 'anulada' ? (val('f_sust') || null) : null,
+      archivo: val('f_archivo'), notas: val('f_notas')
+    };
+  }
+
+  function guardarNorma() {
+    var antes = editando || {}, d = leerNorma();
+    if (!d.codigo || !/\d/.test(d.codigo)) { alert('Escribe el código de la norma (p. ej. UNE-EN 12572-1).'); return; }
+    if (!d.edicion) { alert('Escribe la edición (año, p. ej. 2017).'); return; }
+    if (!d.titulo) { alert('Escribe el título.'); return; }
+    var id = editando ? editando.id : Normas.idDe(d.codigo, d.edicion);
+    if (!editando) {
+      var dup = Normas.duplicada(normas, d.codigo, d.edicion);
+      if (dup) { alert('Ya existe ' + Normas.ref(dup) + ': es la misma norma. No se crea otra.'); return; }
+      if (normas.some(function(x) { return x.id === id; })) { alert('Ya existe una norma con el identificador ' + id + '.'); return; }
+    }
+    var cambios = Normas.cambios(antes, d), motivo = val('f_motivo');
+    if (!cambios.length && !cotejarHoy) { cerrarModal(); return; }
+    if (cambios.length && !motivo) { alert('Escribe el motivo del cambio: queda en el historial.'); return; }
+    var usos = editando ? usosDe(id) : [];
+    if (editando && d.estado === 'anulada' && antes.estado !== 'anulada' && usos.length &&
+        !confirm('La citan ' + usos.length + ' uso(s) de tipos de equipo. Avisarán de que la norma está anulada hasta que se pasen a la nueva edición. ¿Seguir?')) return;
+
+    var version = (antes.version || 0) + 1;
+    var ref = db.collection('normas').doc(id), batch = db.batch();
+    var datos = Object.assign({}, d, { version: version });
+    var hist = { version: version, fecha: hoy(), en: firebase.firestore.FieldValue.serverTimestamp(), por: miEmail, porNombre: miNombre, motivo: motivo };
+    if (cotejarHoy) {
+      datos.cotejo = { fecha: hoy(), por: miEmail, porNombre: miNombre };
+      hist.cotejo = true;
+    }
+    hist.accion = !editando ? 'alta' : cambios.length ? (d.estado === 'anulada' && antes.estado !== 'anulada' ? 'anulacion' : 'cambio') : 'cotejo';
+    if (cambios.length) hist.cambios = cambios;
+    batch.set(ref, datos, { merge: true });
+    batch.set(ref.collection('historial').doc(), hist);
+    return commit(batch);
+  }
+
+  // ── Alcances ──
+  window.abrirAlcance = function(id) {
+    var a = id ? alcances.find(function(x) { return x.id === id; }) : null;
+    modo = 'alcance'; editando = a;
+    a = a || {};
+    abrir(a.id ? 'Alcance ' + a.codigo : 'Nuevo alcance',
+      '<div class="form-2col">' + fila('Nombre', 'a_nombre', a.nombre, ' placeholder="Estructuras artificiales de escalada"') +
+        fila('Código', 'a_codigo', a.codigo, a.id ? ' readonly' : ' placeholder="SAE" maxlength="4" style="text-transform:uppercase"') + '</div>' +
+      '<div class="form-row"><label>Sinónimos (separados por comas)</label><textarea id="a_sin" placeholder="rocódromo, muro de escalada, boulder">' + escHtml((a.sinonimos || []).join(', ')) + '</textarea>' +
+        '<div class="form-note">Formas en que se dice en la calle o escriben los clientes. Sirven para encontrar el alcance, no se muestran en documentos.</div></div>' +
+      '<div class="form-2col">' + fila('Orden en las listas', 'a_orden', a.orden, ' inputmode="numeric"') + '<div></div></div>' +
+      '<div class="toggle-row"><label>Tiene módulo de inspección en la app (informes, checklist)</label><button type="button" class="toggle' + (a.modulo ? ' on' : '') + '" id="a_modulo" onclick="this.classList.toggle(\'on\')"></button></div>');
+  };
+
+  function guardarAlcance() {
+    var cod = (editando ? editando.codigo : val('a_codigo')).toUpperCase();
+    if (!/^[A-Z]{2,4}$/.test(cod)) { alert('El código debe ser de 2 a 4 letras (p. ej. SAE).'); return; }
+    if (!editando && alcances.some(function(x) { return x.codigo === cod; })) { alert('Ya existe el alcance ' + cod + '.'); return; }
+    var nombre = val('a_nombre'); if (!nombre) { alert('Escribe el nombre.'); return; }
+    var sin = val('a_sin').split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+    // Un sinónimo no puede apuntar a dos alcances: sería volver a tener «SAE» y «rocódromo» sueltos.
+    var choque = null;
+    sin.concat([nombre, cod]).some(function(s) {
+      var o = Normas.alcanceDe(alcances.filter(function(x) { return x.codigo !== cod; }), s);
+      if (o) { choque = '«' + s + '» ya es de ' + o.codigo; return true; }
+    });
+    if (choque) { alert('No se puede: ' + choque + '.'); return; }
+    var batch = db.batch();
+    batch.set(db.collection('alcances').doc(cod), {
+      codigo: cod, nombre: nombre, sinonimos: sin, orden: parseInt(val('a_orden'), 10) || null,
+      modulo: document.getElementById('a_modulo').classList.contains('on'),
+      actualizadoPor: miEmail, actualizadoEn: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    return commit(batch);
+  }
+
+  function commit(batch) {
+    var btn = document.getElementById('btnGuardar');
+    btn.disabled = true; btn.textContent = 'Guardando...';
+    return batch.commit().then(function() { cerrarModal(); return cargar(); })
+      .catch(function(e) { alert('Error: ' + e.message); })
+      .finally(function() { btn.disabled = false; btn.textContent = 'Guardar'; });
+  }
+
+  window.guardar = function() { return modo === 'alcance' ? guardarAlcance() : guardarNorma(); };
+</script>
+</body>
+</html>

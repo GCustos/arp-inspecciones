@@ -262,6 +262,28 @@ service cloud.firestore {
       }
     }
 
+    // ── catálogo de normas (documentos externos, ISO/IEC 17020 8.3) ─────────
+    // Lista única: ofertas, informes y tipos de equipo eligen de aquí en vez de
+    // teclear la norma. Una norma no se borra: se marca anulada (y por cuál se sustituye).
+    match /normas/{normaId} {
+      allow read:   if isAuth();
+      allow create, update: if isAuth() && isAdminLike();
+      allow delete: if false;
+
+      match /historial/{hId} {
+        allow read:   if isAuth() && isAdminLike();
+        allow create: if isAuth() && isAdminLike() && request.resource.data.por == myEmail();
+        allow update, delete: if false;
+      }
+    }
+
+    // ── alcances (PAA, SAE, FER, juegos, hinchables…) con sus sinónimos ─────
+    match /alcances/{alcanceId} {
+      allow read:   if isAuth();
+      allow create, update: if isAuth() && isAdminLike();
+      allow delete: if false;
+    }
+
     // ── certificados-publicos ──────────────────────────────────────────────
     // Lectura pública — solo nombre, lugar (municipio/provincia), lat/lng,
     // fechaValidez y tipo. Sin datos de clientes, inspectores ni NCs.

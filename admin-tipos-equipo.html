@@ -92,7 +92,8 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="utils.js"></script>
-<script src="equipos-comun.js?v=1"></script>
+<script src="equipos-comun.js?v=3"></script>
+<script src="normas-comun.js?v=1"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -112,7 +113,8 @@
   var cfgEquipos = {};          // config/equipos (opcional): ratioTolerancia, margenMinimoPct...
   var miEmail = '', miNombre = '', miRol = '';
   var borrador = null;          // copia de trabajo del tipo abierto (usos, puntos, cotejos)
-  var ALCANCES = ['PAA', 'SAE', 'FER', 'Otro'];
+  // Normas y alcances salen del catálogo único (admin-normas.html): aquí se eligen, no se teclean.
+  var normasCat = [], normasMapa = {}, alcancesCat = [];
 
   function hoyISO() { var d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
   function puedeAprobar() { return miRol === 'admin' || miRol === 'director'; }
@@ -122,10 +124,16 @@
     onReady: function(user, ud) {
       miEmail = user.email; miNombre = (ud && (ud.nombre || ud.nombreCorto)) || user.email; miRol = (ud && ud.rol) || '';
       document.getElementById('btnNuevo').style.display = 'flex';
-      db.collection('config').doc('equipos').get()
-        .then(function(s) { cfgEquipos = s.exists ? s.data() : {}; })
-        .catch(function() { cfgEquipos = {}; })
-        .then(cargar);
+      Promise.all([
+        db.collection('config').doc('equipos').get().then(function(s) { cfgEquipos = s.exists ? s.data() : {}; }).catch(function() { cfgEquipos = {}; }),
+        db.collection('normas').get().then(function(s) {
+          normasCat = s.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); }); normasMapa = Normas.porId(normasCat);
+        }),
+        db.collection('alcances').get().then(function(s) {
+          alcancesCat = s.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); })
+            .sort(function(a, b) { return (a.orden || 99) - (b.orden || 99); });
+        })
+      ]).catch(function(e) { console.error(e); }).then(cargar);
     }
   });
 
@@ -152,7 +160,7 @@
     }
     var hoy = hoyISO(), html = '';
     tiposData.forEach(function(t) {
-      var av = Equipos.avisos(t, hoy, cfgEquipos);
+      var av = Equipos.avisos(t, hoy, cfgEquipos, normasMapa);
       html += '<div class="tipo-card" onclick="abrirEditar(\''+escHtml(t.id)+'\')">' +
         '<div class="tipo-row1"><span class="tipo-id">'+escHtml(t.id)+'</span><span class="tipo-label">'+escHtml(t.label||'')+'</span>' +
         '<span class="badge badge-flujo">'+escHtml(Equipos.CAMINOS[t.tipoConfirmacion]||t.tipoConfirmacion||'')+'</span>' +
@@ -200,7 +208,15 @@
 
   function usoHtml(u, i) {
     var claseOpts = Object.keys(Equipos.CLASES_USO).map(function(k){ return {v:k, t:Equipos.CLASES_USO[k]}; });
-    var alc = ALCANCES.map(function(a){ return '<option'+(a===(u.alcance||'')?' selected':'')+'>'+a+'</option>'; }).join('');
+    var alc = alcancesCat.map(function(a){ return '<option value="'+escHtml(a.codigo)+'"'+(a.codigo===(u.alcance||'')?' selected':'')+'>'+escHtml(a.codigo+' · '+(a.nombre||''))+'</option>'; }).join('');
+    if (u.alcance && !alcancesCat.some(function(a){ return a.codigo === u.alcance; }))
+      alc += '<option selected value="'+escHtml(u.alcance)+'">'+escHtml(u.alcance)+' (fuera del catálogo)</option>';
+    var nSel = u.normaId && normasMapa[u.normaId];
+    // Norma escrita a mano antes del catálogo: se propone la equivalente (misma clave, «Une en 15567» = «UNE-EN 15567»).
+    var sug = !u.normaId && u.norma ? Normas.ediciones(normasCat, u.norma.split(':')[0]).filter(function(n){ return n.estado !== 'anulada'; })[0] : null;
+    var notaNorma = !u.normaId && u.norma ? '<div class="form-note" style="color:var(--orange)">Antes escrita a mano: «'+escHtml(u.norma)+'». Elígela del catálogo.' +
+        (sug ? ' <button type="button" class="btn-mini" onclick="setNorma('+i+',\''+escHtml(sug.id)+'\')">Usar '+escHtml(Normas.ref(sug))+'</button>' : '') + '</div>'
+      : nSel && nSel.estado === 'anulada' ? '<div class="form-note" style="color:var(--red)">Norma anulada: pasa el uso a la edición vigente.</div>' : '';
     return '<div class="lista-item">' +
       '<div class="lista-cab"><b>Uso '+(i+1)+'</b><button class="btn-mini rojo" onclick="quitarLista(\'usos\','+i+')">Quitar</button></div>' +
       '<div class="form-2col">' +
@@ -208,7 +224,8 @@
         campoLista('usos', i, 'descripcion', 'Qué se mide', u.descripcion) +
       '</div>' +
       '<div class="form-2col">' +
-        campoLista('usos', i, 'norma', 'Norma y edición (UNE-EN 12572-1:2017)', u.norma) +
+        '<div class="form-row"><label>Norma (del <a href="admin-normas.html" target="_blank">catálogo</a>)</label><select onchange="setNorma('+i+',this.value)">'+
+          Normas.opcionesHtml(normasCat, u.normaId || '', escHtml)+'</select>'+notaNorma+'</div>' +
         campoLista('usos', i, 'apartado', 'Apartado / tabla', u.apartado) +
       '</div>' +
       campoLista('usos', i, 'cita', 'Texto literal de la norma', u.cita, 'textarea') +
@@ -234,18 +251,19 @@
       '</div></div>';
   }
 
-  // ── Cotejo de normas ───────────────────────────────────────────────────
+  // ── Cotejo de normas: es de la norma (catálogo), aquí solo se consulta ──
   function cotejoHtml() {
-    var ns = Equipos.normas(borrador);
-    if (!ns.length) return '<div class="form-note">Las normas salen de los usos: añade al menos un uso con su norma.</div>';
-    var pend = Equipos.cotejoPendiente(borrador, hoyISO(), cfgEquipos);
-    return ns.map(function(n) {
-      var r = (borrador.normasCotejo || {})[n];
-      var txt = r && r.fecha ? 'Cotejada el '+r.fecha.split('-').reverse().join('/')+' por '+(r.porNombre||r.por||'') : 'Nunca cotejada';
-      var mal = pend.indexOf(n) !== -1;
-      return '<div class="cotejo"><span><b>'+escHtml(n)+'</b><br><small style="color:'+(mal?'var(--orange)':'var(--muted)')+'">'+escHtml(txt)+'</small></span>' +
-        '<button class="btn-mini" onclick="cotejar(\''+escHtml(n).replace(/'/g,"\\'")+'\')">Cotejada hoy</button></div>';
-    }).join('') + '<div class="form-note">«Cotejada hoy» = he comprobado que esta edición de la norma sigue vigente y que el apartado y el texto citados no han cambiado. Queda en el historial.</div>';
+    var ids = [], vistas = {};
+    (borrador.usos || []).forEach(function(u) { if (u.normaId && !vistas[u.normaId]) { vistas[u.normaId] = 1; ids.push(u.normaId); } });
+    if (!ids.length) return '<div class="form-note">Las normas salen de los usos: añade al menos un uso y elige su norma.</div>';
+    var hoy = hoyISO();
+    return ids.map(function(id) {
+      var n = normasMapa[id];
+      var av = Normas.avisos(n, hoy, cfgEquipos, normasMapa);
+      var txt = av.length ? av.join(' · ') : 'Cotejada el '+n.cotejo.fecha.split('-').reverse().join('/')+' por '+(n.cotejo.porNombre||n.cotejo.por||'');
+      return '<div class="cotejo"><span><b>'+escHtml(n ? Normas.ref(n) : id)+'</b><br><small style="color:'+(av.length?'var(--orange)':'var(--muted)')+'">'+escHtml(txt)+'</small></span>' +
+        '<a class="btn-mini" href="admin-normas.html?norma='+encodeURIComponent(id)+'" target="_blank">Abrir norma</a></div>';
+    }).join('') + '<div class="form-note">El cotejo se hace en la norma (Normas y alcances) y vale para todo lo que la cite.</div>';
   }
 
   function formHtml(t) {
@@ -319,7 +337,6 @@
     if (lista === 'usos') {
       var el = document.getElementById('lim_'+i);
       if (el) el.innerHTML = limiteHtml(borrador.usos[i]);
-      if (k === 'norma') document.getElementById('cotejoLista').innerHTML = cotejoHtml();
     }
   };
   window.anadirLista = function(lista) {
@@ -340,19 +357,19 @@
       document.getElementById('puntosLista').innerHTML = borrador.puntos.map(puntoHtml).join('');
     }
   }
-  window.cotejar = function(n) {
-    borrador.normasCotejo = Object.assign({}, borrador.normasCotejo || {});
-    borrador.normasCotejo[n] = { fecha: hoyISO(), por: miEmail, porNombre: miNombre };
-    borrador._cotejadas = (borrador._cotejadas || []).concat([n]);
-    document.getElementById('cotejoLista').innerHTML = cotejoHtml();
+  // La norma se elige del catálogo; se guarda también su referencia en texto (para PDF y
+  // copias del procedimiento en cada registro, que no deben depender del catálogo de mañana).
+  window.setNorma = function(i, id) {
+    var n = normasMapa[id];
+    borrador.usos[i].normaId = id || null;
+    borrador.usos[i].norma = n ? Normas.ref(n) : '';
+    pintarLista('usos');
   };
 
   function abrir(t) {
     borrador = {
       usos: JSON.parse(JSON.stringify(t.usos || [])),
       puntos: JSON.parse(JSON.stringify(t.puntos || [])),
-      normasCotejo: JSON.parse(JSON.stringify(t.normasCotejo || {})),
-      _cotejadas: []
     };
     document.getElementById('modalBody').innerHTML = formHtml(t);
     document.getElementById('btnAprobar').style.display = (editandoId && t.estado === 'propuesto' && puedeAprobar()) ? '' : 'none';
@@ -407,10 +424,10 @@
   // Limpia una lista: quita filas vacías y pasa a número los campos numéricos.
   function limpiaUsos(us) {
     return (us || []).map(function(u) {
-      return { alcance: u.alcance||'', descripcion: (u.descripcion||'').trim(), norma: (u.norma||'').trim(),
+      return { alcance: u.alcance||'', descripcion: (u.descripcion||'').trim(), normaId: u.normaId || null, norma: (u.norma||'').trim(),
                apartado: (u.apartado||'').trim(), cita: (u.cita||'').trim(), clase: u.clase||'tolerancia',
                valor: Equipos.num(u.valor), tolerancia: Equipos.num(u.tolerancia), unidad: (u.unidad||'').trim() };
-    }).filter(function(u) { return u.descripcion || u.norma || u.valor != null || u.tolerancia != null; });
+    }).filter(function(u) { return u.descripcion || u.normaId || u.norma || u.valor != null || u.tolerancia != null; });
   }
   function limpiaPuntos(ps) {
     return (ps || []).map(function(p) {
@@ -444,27 +461,17 @@
     var datos = leerFormulario();
     if (datos.criterioManual && !datos.criterioManual.justificacion) { alert('Si pones un criterio sin norma, escribe su justificación.'); return; }
     var cambios = Equipos.cambios(antes, datos);
-    var cotejadas = borrador._cotejadas.filter(function(n, i, a){ return a.indexOf(n) === i; });
     var motivo = document.getElementById('f_motivo').value.trim();
-    if (!cambios.length && !cotejadas.length) { cerrarModal(); return; }
-    if (cambios.length && !motivo) { alert('Escribe el motivo del cambio: queda en el historial para justificarlo ante ENAC.'); return; }
+    if (!cambios.length) { cerrarModal(); return; }
+    if (!motivo) { alert('Escribe el motivo del cambio: queda en el historial para justificarlo ante ENAC.'); return; }
 
     var version = (antes.version || 0) + 1;
     var ref = db.collection('tiposEquipo').doc(id);
     var batch = db.batch();
-    var datosTipo = Object.assign({}, datos, { normasCotejo: borrador.normasCotejo, version: version });
-    // Un cambio del procedimiento vuelve a dejarlo «propuesto»: alguien con permiso lo aprueba.
-    if (cambios.length) datosTipo.estado = 'propuesto';
-    batch.set(ref, datosTipo, { merge: true });
-    var hist = { version: version, fecha: hoyISO(), en: firebase.firestore.FieldValue.serverTimestamp(),
-                 por: miEmail, porNombre: miNombre, motivo: motivo };
-    if (cambios.length) {
-      batch.set(ref.collection('historial').doc(), Object.assign({}, hist, {
-        accion: editandoId ? 'cambio' : 'alta', cambios: cambios, estado: 'propuesto',
-        cotejadas: cotejadas }));
-    } else {
-      batch.set(ref.collection('historial').doc(), Object.assign({}, hist, { accion: 'cotejo', normas: cotejadas }));
-    }
+    // Un cambio del procedimiento lo deja «propuesto»: alguien con permiso lo aprueba.
+    batch.set(ref, Object.assign({}, datos, { version: version, estado: 'propuesto' }), { merge: true });
+    batch.set(ref.collection('historial').doc(), { version: version, fecha: hoyISO(), en: firebase.firestore.FieldValue.serverTimestamp(),
+      por: miEmail, porNombre: miNombre, motivo: motivo, accion: editandoId ? 'cambio' : 'alta', cambios: cambios, estado: 'propuesto' });
     var btn = document.querySelector('.btn-guardar');
     btn.disabled = true; btn.textContent = 'Guardando...';
     batch.commit().then(function() { cerrarModal(); cargar(); })
@@ -476,7 +483,7 @@
   window.aprobar = function() {
     var t = tiposData.find(function(x){ return x.id===editandoId; });
     if (!t || t.estado !== 'propuesto' || !puedeAprobar()) return;
-    var pend = Equipos.cotejoPendiente(t, hoyISO(), cfgEquipos);
+    var pend = Equipos.cotejoPendiente(t, hoyISO(), cfgEquipos, normasMapa);
     if (pend.length && !confirm('Hay normas sin cotejar ('+pend.join(', ')+'). ¿Aprobar igualmente?')) return;
     if (!confirm('¿Aprobar el procedimiento de '+t.id+' (v'+t.version+') y dejarlo vigente?')) return;
     var ref = db.collection('tiposEquipo').doc(t.id);

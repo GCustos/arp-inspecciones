@@ -81,11 +81,13 @@ var Equipos = (function() {
              definido: !!manual || usos.some(function(x) { return !!x.lim; }) };
   }
 
-  // Normas citadas en los usos (sin repetir, en orden de aparición).
-  function normas(tipo) {
+  // Normas citadas en los usos (sin repetir, en orden de aparición). Con catálogo, la
+  // referencia sale de la norma elegida (u.normaId); si no, del texto guardado en el uso.
+  function normas(tipo, catalogo) {
     var vistas = {}, out = [];
     ((tipo && tipo.usos) || []).forEach(function(u) {
-      var n = (u.norma || '').trim();
+      var c = catalogo && u.normaId && catalogo[u.normaId];
+      var n = c ? refNorma(c) : (u.norma || '').trim();
       if (n && !vistas[n]) { vistas[n] = 1; out.push(n); }
     });
     return out;
@@ -96,22 +98,41 @@ var Equipos = (function() {
     return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()) - (b.getDate() < a.getDate() ? 1 : 0);
   }
 
-  // Normas que hay que volver a cotejar: nunca cotejadas o cotejadas hace más de avisoCotejoMeses.
-  function cotejoPendiente(tipo, hoy, cfg) {
-    var c = config(cfg), cot = (tipo && tipo.normasCotejo) || {};
-    return normas(tipo).filter(function(n) {
-      var r = cot[n];
-      return !r || !r.fecha || mesesEntre(r.fecha, hoy) >= c.avisoCotejoMeses;
-    });
+  // Normas que hay que volver a cotejar. Con catálogo (mapa id → norma de normas/, ver
+  // normas-comun.js) el cotejo es el de la norma, común a toda la app: pendiente si nunca se
+  // cotejó, si el cotejo es de hace más de avisoCotejoMeses, si está anulada o si el uso cita
+  // una norma que no está en el catálogo. Sin catálogo: cotejo antiguo guardado en el tipo.
+  function cotejoPendiente(tipo, hoy, cfg, catalogo) {
+    var c = config(cfg);
+    var viejo = function(f) { return !f || mesesEntre(f, hoy) >= c.avisoCotejoMeses; };
+    if (catalogo) {
+      var vistas = {}, out = [];
+      ((tipo && tipo.usos) || []).forEach(function(u) {
+        var n = u.normaId && catalogo[u.normaId], r = n ? refNorma(n) : (u.norma || '').trim();
+        if (!r || vistas[r]) return;
+        vistas[r] = 1;
+        if (!n || n.estado === 'anulada' || viejo(n.cotejo && n.cotejo.fecha)) out.push(r);
+      });
+      return out;
+    }
+    var cot = (tipo && tipo.normasCotejo) || {};
+    return normas(tipo).filter(function(n) { return viejo(cot[n] && cot[n].fecha); });
   }
+  function refNorma(n) { return (n.codigo || '') + (n.edicion ? ':' + n.edicion : ''); }
 
   // Avisos del tipo para el listado (qué le falta para estar completo).
-  function avisos(tipo, hoy, cfg) {
+  function avisos(tipo, hoy, cfg, catalogo) {
     var t = tipo || {}, out = [];
     if (t.tipoConfirmacion !== 'clase_declarada_fabricante' && !criterio(t, cfg).definido) out.push('Sin criterio de aceptación');
     if (!(t.usos || []).length && !t.criterioManual) out.push('Sin usos en inspección');
     if (t.tipoConfirmacion === 'verificacion_interna' && !(t.puntos || []).length) out.push('Sin medidas de verificación');
-    var pend = cotejoPendiente(t, hoy, cfg);
+    if (catalogo) {
+      var fuera = (t.usos || []).filter(function(u) { return (u.norma || '').trim() && !(u.normaId && catalogo[u.normaId]); }).length;
+      var anul = (t.usos || []).filter(function(u) { return u.normaId && catalogo[u.normaId] && catalogo[u.normaId].estado === 'anulada'; }).length;
+      if (fuera) out.push('Norma fuera del catálogo (' + fuera + ')');
+      if (anul) out.push('Norma anulada (' + anul + ')');
+    }
+    var pend = cotejoPendiente(t, hoy, cfg, catalogo);
     if (pend.length) out.push('Norma sin cotejar (' + pend.length + ')');
     if (t.estado === 'propuesto') out.push('Pendiente de aprobar');
     return out;

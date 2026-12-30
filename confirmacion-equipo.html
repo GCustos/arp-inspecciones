@@ -59,7 +59,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="utils.js"></script>
 <script src="logo.js"></script>
-<script src="equipos-comun.js?v=2"></script>
+<script src="equipos-comun.js?v=3"></script>
+<script src="normas-comun.js?v=1"></script>
 <script src="fsg-pdf.js?v=1"></script>
 <script>
   if (!firebase.apps.length) {
@@ -80,6 +81,7 @@
   // (admin-tipos-equipo.html, Equipos.comprobaciones). Cada registro es un documento nuevo e
   // inmutable en equipos/{id}/calibraciones (las reglas no dejan modificarlo ni borrarlo).
   var equipoId = new URLSearchParams(location.search).get('equipo') || '';
+  var normasMapa = {};    // catálogo de normas (normas/): el cotejo es de la norma
   var equipo = null, tipo = null, cfgEquipos = {}, empresa = {}, todosEquipos = [], usuarios = [], registros = [];
   var yo = { email: '', nombre: '', rol: '' };
   var lecturas = [];        // [punto][repetición] (verificación interna)
@@ -107,8 +109,10 @@
       db.collection('config').doc('equipos').get().catch(function(){ return null; }),
       db.collection('config').doc('empresa').get().catch(function(){ return null; }),
       db.collection('usuarios').get(),
-      db.collection('equipos').doc(equipoId).collection('calibraciones').get()
+      db.collection('equipos').doc(equipoId).collection('calibraciones').get(),
+      db.collection('normas').get()
     ]).then(function(res) {
+      normasMapa = Normas.porId(res[6].docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); }));
       if (!res[0].exists) throw new Error('No existe el equipo ' + equipoId);
       equipo = Object.assign({ id: res[0].id }, res[0].data());
       todosEquipos = res[1].docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); });
@@ -200,13 +204,28 @@
   }
 
   function normasHtml() {
-    var ns = Equipos.normas(tipo), pend = Equipos.cotejoPendiente(tipo, val('f_fecha') || hoy(), cfgEquipos);
+    var ns = Equipos.normas(tipo, normasMapa), pend = Equipos.cotejoPendiente(tipo, val('f_fecha') || hoy(), cfgEquipos, normasMapa);
     if (!ns.length) return '<div class="muted">El criterio no cita normas.</div>';
-    return ns.map(function(n) {
-      var r = (tipo.normasCotejo || {})[n];
-      return '<div class="muted" style="color:' + (pend.indexOf(n) !== -1 ? 'var(--orange)' : 'var(--muted)') + '">• <b>' + escHtml(n) + '</b> — ' +
-        (r && r.fecha ? 'cotejada el ' + dmy(r.fecha) + ' por ' + escHtml(r.porNombre || r.por || '') : 'nunca cotejada') + '</div>';
+    return normasRegistro().map(function(x) {
+      var n = x.normaId && normasMapa[x.normaId];
+      var est = !n ? 'no está en el catálogo de normas'
+        : n.estado === 'anulada' ? 'ANULADA en el catálogo'
+        : n.cotejo && n.cotejo.fecha ? 'cotejada el ' + dmy(n.cotejo.fecha) + ' por ' + (n.cotejo.porNombre || n.cotejo.por || '') : 'nunca cotejada';
+      return '<div class="muted" style="color:' + (pend.indexOf(x.norma) !== -1 ? 'var(--orange)' : 'var(--muted)') + '">• <b>' + escHtml(x.norma) + '</b> — ' + escHtml(est) +
+        (n ? ' · <a href="admin-normas.html?norma=' + encodeURIComponent(n.id) + '" target="_blank">abrir</a>' : '') + '</div>';
     }).join('') + (pend.length ? '<label class="check"><input type="checkbox" id="f_normasOk"> Confirmo que las normas sin cotejar reciente siguen vigentes y que los apartados citados no han cambiado.</label>' : '');
+  }
+
+  // Normas del criterio con el estado de su cotejo en el catálogo ese día (copia para el registro).
+  function normasRegistro() {
+    var vistas = {}, out = [];
+    ((tipo && tipo.usos) || []).forEach(function(u) {
+      var n = u.normaId && normasMapa[u.normaId], ref = n ? Normas.ref(n) : (u.norma || '').trim();
+      if (!ref || vistas[ref]) return;
+      vistas[ref] = 1;
+      out.push({ norma: ref, normaId: u.normaId || null, estado: n ? (n.estado || 'vigente') : null, cotejo: n && n.cotejo ? n.cotejo : null });
+    });
+    return out;
   }
 
   function aprobadoresOpts() {
@@ -316,7 +335,7 @@
     var fechaCal = val('f_fechaCal'), prox = Equipos.sumaMeses(fechaCal, meses);
     var concl = val('f_conclusion') || (k.dictamen === 'FAVORABLE'
       ? 'El equipo cumple el criterio de aceptación del procedimiento del tipo ' + tipo.id + (tipo.version ? ' (v' + tipo.version + ')' : '') +
-        ', derivado de su uso en inspección' + (Equipos.normas(tipo).length ? ' (' + Equipos.normas(tipo).join('; ') + ')' : '') + '.'
+        ', derivado de su uso en inspección' + (Equipos.normas(tipo, normasMapa).length ? ' (' + Equipos.normas(tipo, normasMapa).join('; ') + ')' : '') + '.'
       : k.dictamen === 'NO_FAVORABLE' ? 'El equipo NO cumple el criterio de aceptación: retirar de uso hasta nueva calibración, ajuste o sustitución.' : '');
     var patron = verif ? val('f_patron') : '';
     var pEq = patron ? todosEquipos.find(function(e){ return e.id === patron; }) : null;
@@ -341,7 +360,7 @@
       correccionMedida: k.resultados.length ? Math.max.apply(null, k.resultados.map(function(r){ return r.c == null ? 0 : Math.abs(r.c); })) : null,
       incertidumbreMedida: k.resultados.length ? Math.max.apply(null, k.resultados.map(function(r){ return r.u == null ? 0 : r.u; })) : null,
       conclusion: concl,
-      normas: Equipos.normas(tipo).map(function(n){ return { norma: n, cotejo: (tipo.normasCotejo || {})[n] || null }; }),
+      normas: normasRegistro(),
       normasConfirmadas: !!(document.getElementById('f_normasOk') && document.getElementById('f_normasOk').checked),
       instrucciones: { almacenaje: val('f_ins_almacenaje'), mantenimiento: val('f_ins_mantenimiento'), historico: val('f_ins_historico'),
                        ajustes: val('f_ins_ajustes'), fallas: val('f_ins_fallas'), reparaciones: val('f_ins_reparaciones'), otros: val('f_ins_otros') },
@@ -373,7 +392,7 @@
       if (!r.incertidumbre.valor) { alert('La incertidumbre U no puede quedar vacía ni ser 0.'); return; }
     }
     if (!r.dictamen) { alert('Faltan datos para el dictamen (o el tipo no tiene criterio).'); return; }
-    if (Equipos.cotejoPendiente(tipo, r.fechaRegistro, cfgEquipos).length && !r.normasConfirmadas) { alert('Confirma que las normas del criterio siguen vigentes (o cotéjalas en el tipo de equipo).'); return; }
+    if (Equipos.cotejoPendiente(tipo, r.fechaRegistro, cfgEquipos, normasMapa).length && !r.normasConfirmadas) { alert('Confirma que las normas del criterio siguen vigentes (o cotéjalas en Normas y alcances).'); return; }
     if (r.dictamen === 'NO_FAVORABLE' && r.estadoOperacion === 'en_operacion' && !confirm('El dictamen es NO FAVORABLE y el estado está «En operación». ¿Seguro?')) return;
     if (tipo.estado !== 'vigente' && !confirm('El procedimiento del tipo ' + tipo.id + ' no está aprobado. ¿Registrar igualmente?')) return;
     if (!confirm('¿Guardar el registro de ' + equipoId + ' (' + r.dictamen.replace('_', ' ') + ')? No se podrá modificar después.')) return;
