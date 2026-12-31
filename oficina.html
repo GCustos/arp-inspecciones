@@ -203,10 +203,10 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
-<script src="utils.js?v=7"></script>
+<script src="utils.js?v=8"></script>
 <script src="tarifas.js?v=2"></script>
 <script src="ofertas-comun.js?v=4"></script>
-<script src="facturacion-comun.js?v=2"></script>
+<script src="facturacion-comun.js?v=3"></script>
 <script src="planificacion-comun.js?v=2"></script>
 <script>
   if (!firebase.apps.length) {
@@ -297,9 +297,7 @@
     return isNaN(n) ? null : n;
   }
 
-  function fmtEur(n) {
-    return n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  }
+  // Importes: fmtImporte de utils.js (fuente única, con separador de miles también en 4 cifras).
 
   function estadoCobro(sa) {
     sa = sa || {};
@@ -679,7 +677,7 @@
   function celdaTotal(insp, sa) {
     if (sa.ofertaTotal != null && sa.ofertaTotal !== '') return escHtml(String(sa.ofertaTotal)) + ' &#8364;';
     var f = ofertaDe(insp);
-    if (f) return '<span class="ref-sugerida" title="Aún sin rellenar: importe de la oferta, IVA incl.">' + fmtEur(Ofertas.importeInstalacion(f.oferta, f.instalacionId).total) + ' &#8364;</span>';
+    if (f) return '<span class="ref-sugerida" title="Aún sin rellenar: importe de la oferta, IVA incl.">' + fmtImporte(Ofertas.importeInstalacion(f.oferta, f.instalacionId).total) + ' &#8364;</span>';
     return '<span class="vacio">—</span>';
   }
 
@@ -690,10 +688,10 @@
     var o = f.oferta, imp = Ofertas.importeInstalacion(o, f.instalacionId);
     var inst = (Ofertas.instalaciones(o).filter(function(x) { return x.id === f.instalacionId; })[0] || {}).nombre || 'esta instalación';
     var detalle = imp.parcial
-      ? 'Oferta conjunta. Línea de ' + escHtml(inst) + ': <b>' + fmtEur(imp.total) + ' &#8364;</b> IVA incl.' +
-        (imp.comunes ? ' · Conceptos comunes aparte: ' + fmtEur(imp.comunes) + ' &#8364;' : '') +
-        ' · Oferta completa: ' + fmtEur(o.totalConIVA || 0) + ' &#8364;'
-      : 'Total: <b>' + fmtEur(imp.total) + ' &#8364;</b> IVA incl.';
+      ? 'Oferta conjunta. Línea de ' + escHtml(inst) + ': <b>' + fmtImporte(imp.total) + ' &#8364;</b> IVA incl.' +
+        (imp.comunes ? ' · Conceptos comunes aparte: ' + fmtImporte(imp.comunes) + ' &#8364;' : '') +
+        ' · Oferta completa: ' + fmtImporte(o.totalConIVA || 0) + ' &#8364;'
+      : 'Total: <b>' + fmtImporte(imp.total) + ' &#8364;</b> IVA incl.';
     return '<div class="of-app">' +
       '<div>Oferta en la app: ' + enlaceOferta(o, o.nOferta) + (f.via === 'vinculo' ? ' <span class="of-via">(expediente creado desde la oferta)</span>' : '') + '</div>' +
       '<div class="of-det">' + detalle + '</div>' +
@@ -832,7 +830,7 @@
           var imp = importeExpediente(x);
           return '<label class="conj-item"><input type="checkbox" class="f_inc" value="' + escHtml(x.id) + '"' + (inc.indexOf(x.id) >= 0 ? ' checked' : '') + ' onchange="sumaConjunta()" data-imp="' + (imp !== null ? imp : '') + '"> ' +
             '<b>' + escHtml(codigoInsp(x)) + '</b> ' + escHtml(x.nombreInstalacion || '') + ' · ' + escHtml(x.tipoAlcance || '') + ' · ' + escHtml(fmtFecha(x.fechaInspeccion || '')) +
-            (imp !== null ? ' · ' + fmtEur(imp) + ' &#8364;' : '') + '</label>';
+            (imp !== null ? ' · ' + fmtImporte(imp) + ' &#8364;' : '') + '</label>';
         }).join('') : '<div class="nota-conj">No hay otros expedientes del mismo cliente sin facturar.</div>') +
         '<div class="nota-conj" id="conjSuma"></div>' +
       '</div></div>';
@@ -846,7 +844,7 @@
     if (!marcados.length) { box.textContent = ''; return; }
     var base = insp ? importeExpediente(insp) : null, total = base || 0, falta = base === null;
     marcados.forEach(function(c) { if (c.dataset.imp === '') falta = true; else total += parseFloat(c.dataset.imp); });
-    box.innerHTML = 'Suma de importes (este + ' + marcados.length + '): <b>' + fmtEur(total) + ' &#8364;</b>' + (falta ? ' · alguno no tiene importe' : '');
+    box.innerHTML = 'Suma de importes (este + ' + marcados.length + '): <b>' + fmtImporte(total) + ' &#8364;</b>' + (falta ? ' · alguno no tiene importe' : '');
   };
   function incluidosMarcados() {
     var chk = document.getElementById('f_conjunta');
@@ -1066,10 +1064,10 @@
     var e = estadoCobro(sa);
     if (e.incluido) return '<span class="vacio" title="Se cobra en la factura del expediente principal">en ' + escHtml(e.principal ? codigoInsp(e.principal) : '?') + '</span>';
     if (e.sinDetalle) return '<span class="cobro-sd" title="Marcada como cobrada antes de existir el registro de pagos">&#10003; sin detalle</span>';
-    if (e.cobrada) return '<span class="cobro-ok">&#10003; ' + fmtEur(e.cobrado) + '</span>';
+    if (e.cobrada) return '<span class="cobro-ok">&#10003; ' + fmtImporte(e.cobrado) + '</span>';
     if (!e.tienePagos && e.pendiente === null) return '<span class="vacio">&#8212;</span>';
-    var cob = e.tienePagos ? fmtEur(e.cobrado) : '<span class="vacio">&#8212;</span>';
-    var pend = e.pendiente !== null ? '<span class="cobro-pend">' + fmtEur(e.pendiente) + '</span>' : '<span class="vacio">&#8212;</span>';
+    var cob = e.tienePagos ? fmtImporte(e.cobrado) : '<span class="vacio">&#8212;</span>';
+    var pend = e.pendiente !== null ? '<span class="cobro-pend">' + fmtImporte(e.pendiente) + '</span>' : '<span class="vacio">&#8212;</span>';
     return cob + ' / ' + pend;
   }
 
@@ -1130,11 +1128,11 @@
     var pagos = (sa.pagos || []).slice().sort(function(a, b){ return (a.fecha || '') < (b.fecha || '') ? -1 : 1; });
     var html = '<div class="pg-titulo">Pagos</div>' +
       '<div class="pg-resumen">' +
-        '<span>Facturado: <b>' + (e.base !== null ? fmtEur(e.base) + ' &#8364;' : '&#8212;') + '</b></span>' +
-        '<span>Cobrado: <b class="cobro-ok">' + fmtEur(e.cobrado) + ' &#8364;</b></span>' +
+        '<span>Facturado: <b>' + (e.base !== null ? fmtImporte(e.base) + ' &#8364;' : '&#8212;') + '</b></span>' +
+        '<span>Cobrado: <b class="cobro-ok">' + fmtImporte(e.cobrado) + ' &#8364;</b></span>' +
         '<span>Pendiente: <b class="' + (e.pendiente !== null && e.pendiente > 0 ? 'cobro-pend' : 'cobro-ok') + '">' +
-          (e.pendiente !== null ? fmtEur(Math.max(e.pendiente, 0)) + ' &#8364;' : '&#8212;') + '</b></span>' +
-        (e.pendiente !== null && e.pendiente < 0 ? '<span class="cobro-pend">Cobrado de m&#225;s: ' + fmtEur(-e.pendiente) + ' &#8364;</span>' : '') +
+          (e.pendiente !== null ? fmtImporte(Math.max(e.pendiente, 0)) + ' &#8364;' : '&#8212;') + '</b></span>' +
+        (e.pendiente !== null && e.pendiente < 0 ? '<span class="cobro-pend">Cobrado de m&#225;s: ' + fmtImporte(-e.pendiente) + ' &#8364;</span>' : '') +
       '</div>';
     if (e.sinDetalle) {
       html += '<div class="chk-row" style="border-top:none;padding-top:0"><label for="f_cobradaSD" style="font-size:12px;color:var(--muted)">Cobrada sin detalle (marcada antes de existir el registro de pagos)</label><input type="checkbox" id="f_cobradaSD" checked></div>';
@@ -1146,7 +1144,7 @@
       var linea = [p.forma, p.referencia ? 'Ref. ' + p.referencia : '', p.nota].filter(Boolean).map(escHtml).join(' &middot; ');
       html += '<div class="pg-item' + (p.anulado ? ' anulado' : '') + '">' +
         '<div class="pg-main">' +
-          '<div><span class="pg-imp">' + fmtEur(num(p.importe) || 0) + ' &#8364;</span> &middot; ' + escHtml(fmtFecha(p.fecha || '')) + '</div>' +
+          '<div><span class="pg-imp">' + fmtImporte(num(p.importe) || 0) + ' &#8364;</span> &middot; ' + escHtml(fmtFecha(p.fecha || '')) + '</div>' +
           (linea ? '<div class="pg-linea">' + linea + '</div>' : '') +
           '<div class="pg-meta">Apuntado por ' + escHtml(p.registradoPor || '?') + (p.registradoEn ? ' el ' + escHtml(fmtFecha(p.registradoEn.slice(0, 10))) : '') + '</div>' +
           (p.anulado ? '<div class="pg-anul">Anulado por ' + escHtml(p.anulado.por || '?') + ' el ' + escHtml(fmtFecha((p.anulado.en || '').slice(0, 10))) + ': ' + escHtml(p.anulado.motivo || '') + '</div>' : '') +

@@ -32,11 +32,10 @@ var Facturacion = (function() {
     document.head.appendChild(st);
   }
 
-  // 1234.5 → «1.234,50»
+  // 1234.5 → «1.234,50»; sin importe → «—». El formato es el común de utils.js (fmtImporte).
   function eur(n) {
     if (n === null || n === undefined || n === '' || isNaN(n)) return '—';
-    var p = (Math.round(Number(n) * 100) / 100).toFixed(2).split('.');
-    return p[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + p[1];
+    return fmtImporte(n);
   }
 
   // Bloque de juegos ofertados / inspeccionados, con el aviso si no coinciden.

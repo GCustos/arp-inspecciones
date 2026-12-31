@@ -56,6 +56,19 @@ function fmtFecha(str) {
 }
 
 /**
+ * Importe en formato español, fuente única de la app: 19200 → «19.200,00», 1200 → «1.200,00».
+ * Separa los miles también con 4 cifras (toLocaleString('es-ES') no lo hace y daba «1200,00»
+ * en unos sitios y «19.200,00» en otros). Vacío o no numérico → «0,00».
+ * fmtEur añade « €».
+ */
+function fmtImporte(n) {
+  var x = Math.round((parseFloat(n) || 0) * 100) / 100;
+  var p = Math.abs(x).toFixed(2).split('.');
+  return (x < 0 ? '-' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + p[1];
+}
+function fmtEur(n) { return fmtImporte(n) + ' €'; }
+
+/**
  * Convierte una cadena a slug: minúsculas, sin acentos, espacios → guión bajo.
  */
 function slugify(s) {
