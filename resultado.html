@@ -2219,11 +2219,18 @@
   }
 
   // ═══════════════════════════════════════════════════
-  // Renderiza texto justificado párrafo a párrafo (párrafos separados por \n\n)
+  // Renderiza texto justificado párrafo a párrafo (párrafos separados por \n\n).
+  // Lo que vaya entre **dobles asteriscos** sale en negrita (p. ej. el nombre de la
+  // instalación en el certificado). Los párrafos sin ** siguen el camino de siempre.
   function renderJustified(doc, text, x, y, maxW, lineH) {
     const spaceW = doc.getTextWidth(' ');
     const paras = text.split('\n\n').map(function(p){ return p.replace(/\s+/g,' ').trim(); }).filter(Boolean);
     paras.forEach(function(para, pi) {
+      if (para.indexOf('**') >= 0) {
+        y = renderJustifiedNegrita(doc, para, x, y, maxW, lineH, spaceW);
+        if (pi < paras.length - 1) y += lineH;
+        return;
+      }
       const lines = doc.splitTextToSize(para, maxW);
       lines.forEach(function(line, li) {
         const isLast = li === lines.length - 1;
@@ -2240,6 +2247,55 @@
       });
       if (pi < paras.length - 1) y += lineH;
     });
+    return y;
+  }
+
+  // Un párrafo justificado con tramos en negrita (**así**). Misma lógica que el camino normal:
+  // palabras repartidas por línea a lo ancho, la última línea alineada a la izquierda. Una
+  // «palabra» puede mezclar tramos sin espacio entre medias, pero mejor evitarlo: el PDF no lleva
+  // la Helvetica incrustada y el visor (Edge/Chrome) usa otra con anchos algo distintos, así que
+  // un signo pegado a la negrita puede montarse sobre ella. Por eso el certificado pone la coma
+  // dentro de la negrita («**Nombre,**») y el cambio de letra cae en un espacio.
+  function renderJustifiedNegrita(doc, para, x, y, maxW, lineH, spaceW) {
+    const words = []; let nuevo = true;
+    para.split('**').forEach(function(seg, si) {
+      const b = si % 2 === 1;
+      seg.split(' ').forEach(function(t, ti) {
+        if (ti > 0) nuevo = true;
+        if (!t) return;
+        if (nuevo || !words.length) words.push([{ t: t, b: b }]); else words[words.length - 1].push({ t: t, b: b });
+        nuevo = false;
+      });
+    });
+    function ancho(w) { return w.reduce(function(s, p) { doc.setFont('helvetica', p.b ? 'bold' : 'normal'); return s + doc.getTextWidth(p.t); }, 0); }
+    function pinta(w, cx) { w.forEach(function(p) { doc.setFont('helvetica', p.b ? 'bold' : 'normal'); doc.text(p.t, cx, y); cx += doc.getTextWidth(p.t); }); }
+    const lineas = []; let actual = [], anchoAct = 0;
+    words.forEach(function(w) {
+      const aw = ancho(w);
+      if (actual.length && anchoAct + spaceW + aw > maxW) { lineas.push(actual); actual = []; anchoAct = 0; }
+      anchoAct += (actual.length ? spaceW : 0) + aw; actual.push(w);
+    });
+    if (actual.length) lineas.push(actual);
+    lineas.forEach(function(ws, li) {
+      const ultima = li === lineas.length - 1 || ws.length <= 1;
+      if (ultima) {
+        // Sin justificar: tramos seguidos del mismo tipo de letra con sus espacios reales
+        // (como doc.text(línea) en el camino normal; el texto se copia y se busca igual).
+        const tramos = [];
+        ws.forEach(function(w, k) { w.forEach(function(p, j) {
+          const t = (j === 0 && k > 0 ? ' ' : '') + p.t, ult = tramos[tramos.length - 1];
+          if (ult && ult.b === p.b) ult.t += t; else tramos.push({ t: t, b: p.b });
+        }); });
+        pinta(tramos, x);
+      } else {
+        const anchos = ws.map(ancho);
+        const gap = (maxW - anchos.reduce(function(s, a) { return s + a; }, 0)) / (ws.length - 1);
+        let cx = x;
+        ws.forEach(function(w, k) { pinta(w, cx); cx += anchos[k] + gap; });
+      }
+      y += lineH;
+    });
+    doc.setFont('helvetica', 'normal');
     return y;
   }
 
@@ -2322,7 +2378,7 @@
       const solicitante = D.solicitante||D.propietario||'';
       const enacActivo = !!D.enacActivo;
       const acreditTxt = enacActivo && c.acreditacion ? ` acreditado ${c.acreditacion}` : '';
-      const textoCert = `${c.nombre.toUpperCase()}, organismo de inspección${acreditTxt}, certifica haber efectuado en fecha ${fechaInsp} la inspección de los equipamientos de ${norma.tipoInstalacion.toUpperCase()} de las instalaciones de ${D.nombreInstalacion||''}, ${totalJUnidadTxt}, situado en ${dirCert}.
+      const textoCert = `${c.nombre.toUpperCase()}, organismo de inspección${acreditTxt}, certifica haber efectuado en fecha ${fechaInsp} la inspección de los equipamientos de ${norma.tipoInstalacion.toUpperCase()} de las instalaciones de **${D.nombreInstalacion||''},** ${totalJUnidadTxt}, situado en ${dirCert}.
 
 La intervención realizada, da como resultado un "Informe de inspección", con la numeración ${ref}, que indica las observaciones relativas a las instalaciones y omisiones. Estas observaciones sólo son válidas en las condiciones presentes en la instalación en el momento de control, y no serán válidas en caso de modificaciones en las mismas.
 
