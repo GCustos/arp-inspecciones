@@ -104,7 +104,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-storage.js"></script>
 <script src="jszip.min.js"></script>
-<script src="utils.js"></script>
+<script src="utils.js?v=9"></script>
 <script src="logo.js"></script>
 <script src="plantilla-informe.js?v=2"></script>
 <script>
@@ -2343,12 +2343,8 @@
       const fechaVigor = D.fechaEmision ? fmtFecha(D.fechaEmision) : fechaInsp;
 
       // Fecha próxima inspección (+1 año desde la entrada en vigor)
-      let fechaProxima = '';
-      try {
-        const parts = fechaVigor.split('/');
-        const d2 = new Date(`${parseInt(parts[2])+1}-${parts[1]}-${parts[0]}`);
-        fechaProxima = `${String(d2.getDate()).padStart(2,'0')}/${String(d2.getMonth()+1).padStart(2,'0')}/${d2.getFullYear()}`;
-      } catch(e) {}
+      // Misma función común (utils.js) con la que inspeccion.html guarda certificadoHasta.
+      const fechaProxima = fmtFecha(isoMasAnios(isoDeDMY(fechaVigor), 1));
 
       let y = 20;
 

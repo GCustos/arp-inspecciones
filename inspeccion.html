@@ -495,7 +495,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-storage.js"></script>
-<script src="utils.js?v=2"></script>
+<script src="utils.js?v=9"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -3151,9 +3151,9 @@
         // f3369a8): el certificado se firma junto con el informe, así que la vigencia
         // cuenta desde fechaEmision, no desde la fecha de la visita. Inspecciones sin
         // fechaEmision (anteriores a este campo): se mantiene como hasta ahora.
-        var _fParts=(fechaEmision||S.fechaInspeccion).split('-');
-        var _certD=new Date(parseInt(_fParts[0])+1,parseInt(_fParts[1])-1,parseInt(_fParts[2]));
-        var _certHasta=_certD.toISOString().slice(0,10);
+        // Mismo día un año después, con la función común (utils.js) que usa también el PDF del
+        // certificado. Antes se pasaba por toISOString y se guardaba un día menos que lo impreso.
+        var _certHasta=isoMasAnios(fechaEmision||S.fechaInspeccion, 1);
         // Plantilla de circuitos para la inspección del año que viene, por alcance (utils.js,
         // plantillaCircuitos/buscarPlantillaCircuitos): solo estructura, sin respuestas.
         var _updInst={};

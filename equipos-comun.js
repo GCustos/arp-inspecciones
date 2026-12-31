@@ -93,10 +93,7 @@ var Equipos = (function() {
     return out;
   }
 
-  function mesesEntre(isoA, isoB) {
-    var a = new Date(isoA + 'T12:00:00'), b = new Date(isoB + 'T12:00:00');
-    return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()) - (b.getDate() < a.getDate() ? 1 : 0);
-  }
+  // mesesEntre: la común de utils.js (meses completos, misma regla que isoMasMeses).
 
   // Normas que hay que volver a cotejar. Con catálogo (mapa id → norma de normas/, ver
   // normas-comun.js) el cotejo es el de la norma, común a toda la app: pendiente si nunca se
@@ -210,12 +207,9 @@ var Equipos = (function() {
     return 'FAVORABLE';
   }
 
-  // Próxima confirmación: AAAA-MM-DD + meses.
-  function sumaMeses(iso, meses) {
-    if (!iso || !meses) return '';
-    var d = new Date(iso + 'T12:00:00'); d.setMonth(d.getMonth() + meses);
-    return d.toISOString().slice(0, 10);
-  }
+  // Próxima confirmación: AAAA-MM-DD + meses (isoMasMeses de utils.js: 31/08 + 6 → 28/02, no 02/03).
+  // Sin periodicidad (0 meses) no hay próxima.
+  function sumaMeses(iso, meses) { return iso && meses ? isoMasMeses(iso, meses) : ''; }
 
   return {
     DEF: DEF, config: config, CAMINOS: CAMINOS, CLASES_USO: CLASES_USO, ESTADOS: ESTADOS, CAMPOS: CAMPOS,

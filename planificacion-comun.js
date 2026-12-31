@@ -24,11 +24,8 @@ var Planificacion = (function() {
   };
   function config(cfg) { return Object.assign({}, DEF, cfg || {}); }
 
-  function sumaMeses(iso, meses) {
-    var d = new Date(iso + 'T12:00:00');
-    d.setMonth(d.getMonth() + meses);
-    return d.toISOString().slice(0, 10);
-  }
+  // Fechas: las comunes de utils.js (isoMasMeses, hoyLocalISO, isoDeDMY): la vigencia sale con
+  // la misma regla que el certificado y «hoy» es el día local (antes, en hora UTC).
 
   // Fecha de la que cuenta la vigencia (emisión; si no, visita).
   function fechaBase(insp) { return (insp && (insp.fechaEmision || insp.fechaInspeccion)) || ''; }
@@ -37,7 +34,7 @@ var Planificacion = (function() {
   // mismo día `vigenciaMeses` después. Toca aunque la última saliera desfavorable.
   function proximaInspeccion(insp, cfg) {
     var f = fechaBase(insp);
-    return f ? sumaMeses(f, config(cfg).vigenciaMeses) : null;
+    return f ? isoMasMeses(f, config(cfg).vigenciaMeses) : null;
   }
   // Fin de la vigencia del certificado: solo si la inspección fue FAVORABLE (si no, no hay certificado).
   function venceCertificado(insp, cfg) {
@@ -73,8 +70,8 @@ var Planificacion = (function() {
   //   inspección asignada, nota). Las descartadas salen siempre (la página decide si las muestra).
   function renovaciones(ctx) {
     var cfg = config(ctx.cfg);
-    var hoy = ctx.hoy || new Date().toISOString().slice(0, 10);
-    var limite = sumaMeses(hoy, cfg.avisoMeses);
+    var hoy = ctx.hoy || hoyLocalISO();
+    var limite = isoMasMeses(hoy, cfg.avisoMeses);
     var fichas = ctx.instalaciones || {};
     var porDefecto = responsablePorDefecto(ctx.usuarios, cfg);
 
@@ -138,7 +135,7 @@ var Planificacion = (function() {
 
   // «caducó hace 2 meses» / «en 3 meses» / «en 12 días»
   function textoPlazo(r, hoy) {
-    hoy = hoy || new Date().toISOString().slice(0, 10);
+    hoy = hoy || hoyLocalISO();
     var dias = Math.round((msDia(r.vence) - msDia(hoy)) / 86400000);
     var abs = Math.abs(dias), txt;
     if (abs < 45) txt = abs + (abs === 1 ? ' día' : ' días');
@@ -164,11 +161,7 @@ var Planificacion = (function() {
   ];
   var ESTADO_INSP = { borrador: 'Asignada', en_curso: 'En curso', completada: 'Hecha' };
 
-  // 'DD/MM/AAAA' (equipos) → 'AAAA-MM-DD'
-  function isoDeDMY(s) {
-    var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(s || '').trim());
-    return m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) : '';
-  }
+  // 'DD/MM/AAAA' (equipos) → 'AAAA-MM-DD': isoDeDMY de utils.js.
 
   // f = { inspecciones, ofertas, instalaciones {id→ficha}, renovaciones (renovaciones()),
   //       equipos [{id, ...}], formacion (Formacion.vencimientos()), hoy }
@@ -237,7 +230,7 @@ var Planificacion = (function() {
   return {
     DEF: DEF,
     config: config,
-    sumaMeses: sumaMeses,
+    sumaMeses: isoMasMeses,   // (utils.js)
     venceCertificado: venceCertificado,
     proximaInspeccion: proximaInspeccion,
     responsablePorDefecto: responsablePorDefecto,

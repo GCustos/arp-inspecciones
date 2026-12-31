@@ -83,10 +83,7 @@ var Normas = (function() {
     })[0] || null;
   }
 
-  function mesesEntre(isoA, isoB) {
-    var a = new Date(isoA + 'T00:00:00'), b = new Date(isoB + 'T00:00:00');
-    return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()) - (b.getDate() < a.getDate() ? 1 : 0);
-  }
+  // mesesEntre: la común de utils.js.
 
   // ¿Hay que volver a cotejarla? Nunca cotejada, cotejo viejo, o anulada (hay que pasar a la nueva).
   function cotejoPendiente(n, hoyISO, cfg) {

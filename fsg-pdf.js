@@ -12,7 +12,7 @@ var FsgPDF = (function() {
   var ESTADOS_OP = [['en_operacion', 'En operación'], ['fuera_especificacion', 'Fuera de especificación'],
                     ['en_observacion', 'En observación'], ['danado_retirado', 'Dañado/Retirado']];
 
-  function dmy(iso) { return iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split('-').reverse().join('/') : (iso || ''); }
+  function dmy(iso) { return fmtFecha(iso); }   // (utils.js)
 
   // r = registro (equipos/{id}/calibraciones/{calId}, formato nuevo); opts = { formato, empresa, logoB64 }
   function generar(jsPDF, r, opts) {

@@ -91,9 +91,9 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
-<script src="utils.js"></script>
-<script src="equipos-comun.js?v=3"></script>
-<script src="normas-comun.js?v=1"></script>
+<script src="utils.js?v=9"></script>
+<script src="equipos-comun.js?v=4"></script>
+<script src="normas-comun.js?v=2"></script>
 <script>
   if (!firebase.apps.length) {
     firebase.initializeApp({
@@ -116,7 +116,7 @@
   // Normas y alcances salen del catálogo único (admin-normas.html): aquí se eligen, no se teclean.
   var normasCat = [], normasMapa = {}, alcancesCat = [];
 
-  function hoyISO() { var d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+  function hoyISO() { return hoyLocalISO(); }   // (utils.js)
   function puedeAprobar() { return miRol === 'admin' || miRol === 'director'; }
 
   initAuth({

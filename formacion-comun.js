@@ -17,16 +17,10 @@ var Formacion = (function() {
   // Meses: aviso y límite para la inspección (D) y la evaluación (C).
   var LIMITES = { dAviso: 18, dLimite: 24, cAviso: 10, cLimite: 12 };
 
-  function hoyISO() { return new Date().toISOString().slice(0, 10); }
-  function mesesEntre(desde, hasta) {
-    if (!desde) return null;
-    return (new Date((hasta || hoyISO()) + 'T12:00:00') - new Date(desde + 'T12:00:00')) / (1000 * 60 * 60 * 24 * 30.4375);
-  }
-  function sumaMeses(iso, meses) {
-    var d = new Date(iso + 'T12:00:00');
-    d.setMonth(d.getMonth() + meses);
-    return d.toISOString().slice(0, 10);
-  }
+  // Fechas: las comunes de utils.js (hoyLocalISO, mesesEntre, isoMasMeses). Meses completos de
+  // calendario, igual que las fechas de aviso y límite (antes eran meses de 30,4 días y «hoy»
+  // en hora UTC).
+  function mesesDesde(desde, hasta) { return desde ? mesesEntre(desde, hasta || hoyLocalISO()) : null; }
 
   // Cada persona cuenta una vez por expediente (con la fecha de su última revisión que cuenta).
   // → [{email, alc, fecha, id, nReg}]
@@ -65,18 +59,18 @@ var Formacion = (function() {
     forms.forEach(function(f) { if (f.evaluadoEmail === email && f.procedimiento === procId && f.tipo === 'INSP') insps.push(f.fecha); });
     insps = insps.filter(Boolean).sort();
     var ultInsp = insps.length ? insps[insps.length - 1] : '';
-    var en24 = insps.filter(function(f) { var m = mesesEntre(f, hoy); return m !== null && m < LIMITES.dLimite; }).length;
+    var en24 = insps.filter(function(f) { var m = mesesDesde(f, hoy); return m !== null && m < LIMITES.dLimite; }).length;
     var evals = forms.filter(function(f) {
       return f.evaluadoEmail === email && f.procedimiento === procId && (f.tipo === 'B' || f.tipo === 'C') && f.resultado === 'favorable';
     }).map(function(f) { return f.fecha; }).filter(Boolean).sort();
     var ultEval = evals.length ? evals[evals.length - 1] : '';
     return {
       insps: insps, en24: en24, ultInsp: ultInsp, ultEval: ultEval,
-      mI: mesesEntre(ultInsp, hoy), mE: mesesEntre(ultEval, hoy),
-      avisoInsp: ultInsp ? sumaMeses(ultInsp, LIMITES.dAviso) : null,
-      venceInsp: ultInsp ? sumaMeses(ultInsp, LIMITES.dLimite) : null,
-      avisoEval: ultEval ? sumaMeses(ultEval, LIMITES.cAviso) : null,
-      venceEval: ultEval ? sumaMeses(ultEval, LIMITES.cLimite) : null
+      mI: mesesDesde(ultInsp, hoy), mE: mesesDesde(ultEval, hoy),
+      avisoInsp: ultInsp ? isoMasMeses(ultInsp, LIMITES.dAviso) : null,
+      venceInsp: ultInsp ? isoMasMeses(ultInsp, LIMITES.dLimite) : null,
+      avisoEval: ultEval ? isoMasMeses(ultEval, LIMITES.cAviso) : null,
+      venceEval: ultEval ? isoMasMeses(ultEval, LIMITES.cLimite) : null
     };
   }
 
@@ -99,7 +93,7 @@ var Formacion = (function() {
 
   return {
     PROCS: PROCS, LIMITES: LIMITES,
-    mesesEntre: mesesEntre,
+    mesesEntre: mesesDesde,
     participaciones: participaciones,
     activas: activas,
     procsDePersona: procsDePersona,

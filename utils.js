@@ -188,6 +188,41 @@ function hoyLocalISO(d) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
+/* ── FECHAS: fuente única para vigencias, calibraciones, formación y renovaciones ──────────
+ * Trabajan con días 'AAAA-MM-DD' sin horas, así que no les afecta la zona horaria.
+ * Antes cada módulo tenía su copia: unas sumaban meses pasándose de mes a final de mes
+ * (31/08 + 6 meses daba 02/03), otras contaban meses de 30,4 días, y la vigencia del
+ * certificado se guardaba con un día menos que la que imprime el PDF. */
+
+/** 'AAAA-MM-DD' + n meses. Si ese día no existe en el mes de llegada, el último del mes:
+ *  31/08 + 6 → 28/02 (29 en bisiesto); 29/02/2028 + 12 → 28/02/2029. Vacío si la fecha no vale. */
+function isoMasMeses(iso, meses) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  if (!m) return '';
+  var total = (+m[1]) * 12 + (+m[2] - 1) + (parseInt(meses, 10) || 0);
+  var y = Math.floor(total / 12), mes = total - y * 12;            // mes 0..11
+  var dia = Math.min(+m[3], new Date(y, mes + 1, 0).getDate());     // último día de ese mes
+  return y + '-' + String(mes + 1).padStart(2, '0') + '-' + String(dia).padStart(2, '0');
+}
+
+/** 'AAAA-MM-DD' + n años: la vigencia anual (emitido el 15/03/2027 → vale hasta el 15/03/2028). */
+function isoMasAnios(iso, anios) { return isoMasMeses(iso, 12 * (parseInt(anios, 10) || 0)); }
+
+/** Meses completos de isoA a isoB, con la misma regla que isoMasMeses (del 31/01 al 28/02 = 1).
+ *  null si falta alguna fecha. */
+function mesesEntre(isoA, isoB) {
+  var a = /^(\d{4})-(\d{2})-\d{2}$/.exec(isoA || ''), b = /^(\d{4})-(\d{2})-\d{2}$/.exec(isoB || '');
+  if (!a || !b) return null;
+  var n = (+b[1] - +a[1]) * 12 + (+b[2] - +a[2]);
+  return isoMasMeses(isoA, n) > isoB ? n - 1 : n;
+}
+
+/** 'DD/MM/AAAA' (o 'D/M/AAAA') → 'AAAA-MM-DD'; vacío si no lo es. Al revés: fmtFecha. */
+function isoDeDMY(s) {
+  var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(s || '').trim());
+  return m ? m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0') : '';
+}
+
 /**
  * Herencia de circuitos para la inspección del año siguiente: misma instalación y MISMO
  * alcance. Antes se copiaban los de la última inspección completada de la instalación fuera
